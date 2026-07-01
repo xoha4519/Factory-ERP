@@ -3,6 +3,8 @@ fastapi>=0.110,<1.0
 uvicorn[standard]>=0.29
 pydantic>=2.6,<3.0
 pywebview>=5.0                 # native desktop window (Edge WebView2 backend on Windows 10)
+fpdf2>=2.7                     # offline PDF generation (pure-Python, PyInstaller-friendly)
+openpyxl>=3.1                  # offline .xlsx export (pure-Python)
 
 # On Windows, pywebview automatically pulls in its EdgeChromium backend deps
 # (pythonnet / clr-loader). The Microsoft Edge WebView2 Runtime ships with

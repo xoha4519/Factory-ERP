@@ -1,0 +1,310 @@
+"""
+exports.py
+==========
+Fully-offline document generation for Biosis Laboratories.
+
+  * PDF   -> fpdf2   (pure-Python, no native deps -> bundles cleanly in PyInstaller)
+  * Excel -> openpyxl (pure-Python .xlsx)
+
+Both libraries run with zero network access, so exports work on a disconnected
+factory PC. Layouts intentionally mirror the on-screen documents (A4, dark ink
+on white, Authorized/Receiver signature baselines).
+"""
+
+from io import BytesIO
+from typing import List
+
+from fpdf import FPDF
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+
+BRAND = "Biosis Laboratories"
+
+# A4 in millimetres, with 15 mm margins -> 180 mm usable width.
+PAGE_W = 210
+MARGIN = 15
+USABLE = PAGE_W - 2 * MARGIN  # 180
+
+INK = (15, 23, 42)       # slate-900
+MUTED = (100, 116, 139)  # slate-500
+RULE = (226, 232, 240)   # slate-200
+HEADFILL = (241, 245, 249)  # slate-100
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+def _s(value) -> str:
+    """Coerce to a latin-1-safe string (fpdf2 core fonts are latin-1)."""
+    return str("" if value is None else value).encode("latin-1", "replace").decode("latin-1")
+
+
+def _money(n) -> str:
+    try:
+        return "Rs " + f"{float(n):,.2f}"
+    except (TypeError, ValueError):
+        return "Rs 0.00"
+
+
+def _num(n) -> str:
+    try:
+        return f"{float(n):,.2f}"
+    except (TypeError, ValueError):
+        return "0.00"
+
+
+def _brand_header(pdf: FPDF, subtitle: str) -> None:
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.set_text_color(*INK)
+    pdf.cell(0, 8, _s(BRAND), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 10)
+    pdf.set_text_color(*MUTED)
+    pdf.cell(0, 5, _s(subtitle), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+    pdf.set_draw_color(*RULE)
+    pdf.line(MARGIN, pdf.get_y(), PAGE_W - MARGIN, pdf.get_y())
+    pdf.ln(4)
+
+
+def _signatures(pdf: FPDF) -> None:
+    """Authorized / Receiver signature baselines pinned near the page bottom."""
+    # Ensure enough room; otherwise start a fresh page so signatures never clip.
+    if pdf.get_y() > (297 - MARGIN - 34):
+        pdf.add_page()
+    pdf.set_y(-32)
+    y = pdf.get_y()
+    half = USABLE / 2
+    gap = 10
+    left_x = MARGIN
+    right_x = MARGIN + half + gap
+    line_w = half - gap
+    pdf.set_draw_color(*(51, 65, 85))
+    pdf.line(left_x, y, left_x + line_w, y)
+    pdf.line(right_x, y, right_x + line_w, y)
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(*MUTED)
+    pdf.set_xy(left_x, y + 1.5)
+    pdf.cell(line_w, 5, _s("Authorized Signature"), align="C")
+    pdf.set_xy(right_x, y + 1.5)
+    pdf.cell(line_w, 5, _s("Receiver Signature"), align="C")
+
+
+def _new_pdf() -> FPDF:
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=20)
+    pdf.set_margins(MARGIN, MARGIN, MARGIN)
+    pdf.add_page()
+    return pdf
+
+
+# ---------------------------------------------------------------------------
+# INVOICE / CHALLAN  ->  PDF
+# ---------------------------------------------------------------------------
+def invoice_pdf(doc: dict) -> bytes:
+    items = doc.get("items") or []
+    subtotal = round(sum(float(i["quantity"]) * float(i["rate"]) for i in items), 2)
+    apply_prev = bool(doc.get("apply_previous_balance"))
+    prev = round(float(doc.get("previous_balance") or 0), 2) if apply_prev else 0.0
+    final = round(subtotal + prev, 2)
+    dtype = doc.get("document_type") or "Invoice"
+
+    pdf = _new_pdf()
+    _brand_header(pdf, f"{dtype}   .   Serial #{doc.get('sr_no', '-')}   .   {doc.get('invoice_date', '')}")
+
+    # Party block
+    pdf.set_text_color(*INK)
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 5, _s(doc.get("party_name") or doc.get("party_code", "")), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(*MUTED)
+    line2 = "Code " + _s(doc.get("party_code", ""))
+    if doc.get("city"):
+        line2 += "   .   " + _s(doc["city"])
+    pdf.cell(0, 5, line2, new_x="LMARGIN", new_y="NEXT")
+
+    # Delivery logistics (captured for the challan)
+    log = doc.get("logistics") or {}
+    bits = []
+    if log.get("bilty"):
+        bits.append("Bilty " + _s(log["bilty"]))
+    if log.get("packs"):
+        bits.append(_s(log["packs"]) + " packs")
+    if log.get("shipper"):
+        bits.append("Shipper " + _s(log["shipper"]))
+    if bits:
+        pdf.set_text_color(*(71, 85, 105))
+        pdf.cell(0, 5, _s("   .   ".join(bits)), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
+
+    # Items table
+    widths = [96, 24, 30, 30]
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.set_fill_color(*HEADFILL)
+    pdf.set_text_color(*(71, 85, 105))
+    for w, txt, al in zip(widths, ["Item", "Qty", "Rate", "Net Amount"], ["L", "R", "R", "R"]):
+        pdf.cell(w, 7, _s(txt), border=0, align=al, fill=True)
+    pdf.ln(7)
+
+    pdf.set_text_color(*INK)
+    for it in items:
+        net = float(it["quantity"]) * float(it["rate"])
+        pdf.set_font("Helvetica", "", 9)
+        pdf.cell(widths[0], 6, _s(it.get("product_name") or ("#" + str(it.get("product_id", "")))), border="B")
+        pdf.cell(widths[1], 6, _num(it["quantity"]), border="B", align="R")
+        pdf.cell(widths[2], 6, _num(it["rate"]), border="B", align="R")
+        pdf.cell(widths[3], 6, _num(net), border="B", align="R")
+        pdf.ln(6)
+        sub = []
+        if it.get("batch_number"):
+            sub.append("Batch " + _s(it["batch_number"]))
+        if it.get("expiry_date"):
+            sub.append("Exp " + _s(it["expiry_date"]))
+        if sub:
+            pdf.set_font("Helvetica", "", 7)
+            pdf.set_text_color(*(148, 163, 184))
+            pdf.cell(widths[0], 4, _s("   .   ".join(sub)))
+            pdf.ln(4)
+            pdf.set_text_color(*INK)
+    pdf.ln(3)
+
+    # Totals
+    def total_row(label, value, bold=False):
+        pdf.set_font("Helvetica", "B" if bold else "", 10 if bold else 9)
+        pdf.cell(USABLE - 60, 6, "", border=0)
+        pdf.cell(30, 6, _s(label), align="R")
+        pdf.cell(30, 6, _s(_money(value)), align="R")
+        pdf.ln(6)
+
+    total_row("Subtotal", subtotal)
+    if apply_prev:
+        total_row("Previous Balance", prev)
+    total_row("Net Balance", final, bold=True)
+
+    _signatures(pdf)
+    return bytes(pdf.output())
+
+
+# ---------------------------------------------------------------------------
+# CUSTOMER LEDGER  ->  PDF
+# ---------------------------------------------------------------------------
+def ledger_pdf(party_code: str, party_name: str, entries: List[dict], closing: float) -> bytes:
+    pdf = _new_pdf()
+    _brand_header(pdf, "Customer Ledger Statement")
+
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_text_color(*INK)
+    pdf.cell(0, 5, _s(party_name or party_code), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(*MUTED)
+    pdf.cell(0, 5, _s("Code " + str(party_code)), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
+
+    widths = [28, 82, 24, 23, 23]
+    headers = ["Date", "Description", "Debit", "Credit", "Balance"]
+    aligns = ["L", "L", "R", "R", "R"]
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.set_fill_color(*HEADFILL)
+    pdf.set_text_color(*(71, 85, 105))
+    for w, txt, al in zip(widths, headers, aligns):
+        pdf.cell(w, 7, _s(txt), align=al, fill=True)
+    pdf.ln(7)
+
+    pdf.set_text_color(*INK)
+    pdf.set_font("Helvetica", "", 9)
+    for en in entries:
+        deb = en.get("debit") or 0
+        cred = en.get("credit") or 0
+        pdf.cell(widths[0], 6, _s((en.get("entry_date") or "")[:10]), border="B")
+        pdf.cell(widths[1], 6, _s(en.get("description") or "")[:52], border="B")
+        pdf.cell(widths[2], 6, _num(deb) if deb else "-", border="B", align="R")
+        pdf.cell(widths[3], 6, _num(cred) if cred else "-", border="B", align="R")
+        pdf.cell(widths[4], 6, _num(en.get("running_balance") or 0), border="B", align="R")
+        pdf.ln(6)
+
+    pdf.ln(2)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(sum(widths[:4]), 7, _s("Closing Balance"), align="R")
+    pdf.cell(widths[4], 7, _num(closing), align="R")
+    pdf.ln(10)
+
+    _signatures(pdf)
+    return bytes(pdf.output())
+
+
+# ---------------------------------------------------------------------------
+# EXCEL exports
+# ---------------------------------------------------------------------------
+def _xlsx_bytes(wb: Workbook) -> bytes:
+    bio = BytesIO()
+    wb.save(bio)
+    return bio.getvalue()
+
+
+def _style_header(ws, row: int, headers: List[str]) -> None:
+    for c, h in enumerate(headers, start=1):
+        cell = ws.cell(row=row, column=c, value=h)
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="059669")  # emerald
+        cell.alignment = Alignment(horizontal="center")
+
+
+def ledger_xlsx(party_code: str, party_name: str, entries: List[dict], closing: float) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Ledger"
+    ws["A1"] = BRAND
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = "Customer Ledger Statement"
+    ws["A3"] = f"{party_name or party_code}  (Code {party_code})"
+
+    hrow = 5
+    _style_header(ws, hrow, ["Date", "Description", "Debit", "Credit", "Balance"])
+    r = hrow + 1
+    for en in entries:
+        ws.cell(row=r, column=1, value=(en.get("entry_date") or "")[:10])
+        ws.cell(row=r, column=2, value=en.get("description") or "")
+        ws.cell(row=r, column=3, value=float(en.get("debit") or 0))
+        ws.cell(row=r, column=4, value=float(en.get("credit") or 0))
+        ws.cell(row=r, column=5, value=float(en.get("running_balance") or 0))
+        for col in (3, 4, 5):
+            ws.cell(row=r, column=col).number_format = "#,##0.00"
+        r += 1
+
+    ws.cell(row=r + 1, column=2, value="Closing Balance").font = Font(bold=True)
+    cb = ws.cell(row=r + 1, column=5, value=float(closing))
+    cb.font = Font(bold=True)
+    cb.number_format = "#,##0.00"
+
+    for i, w in enumerate([14, 46, 14, 14, 16], start=1):
+        ws.column_dimensions[chr(64 + i)].width = w
+    ws.freeze_panes = "A6"
+    return _xlsx_bytes(wb)
+
+
+def procurement_xlsx(items: List[dict]) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Procurement"
+    ws["A1"] = BRAND
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = "Procurement Inventory  (Received / Used / Left)"
+
+    hrow = 4
+    _style_header(ws, hrow, ["Material", "Category", "Unit", "Received", "Used", "Left", "Updated"])
+    r = hrow + 1
+    for it in items:
+        ws.cell(row=r, column=1, value=it.get("material_name"))
+        ws.cell(row=r, column=2, value=it.get("category"))
+        ws.cell(row=r, column=3, value=it.get("unit"))
+        ws.cell(row=r, column=4, value=float(it.get("received") or 0))
+        ws.cell(row=r, column=5, value=float(it.get("used") or 0))
+        ws.cell(row=r, column=6, value=float(it.get("quantity_left") or 0))
+        ws.cell(row=r, column=7, value=(it.get("updated_at") or "")[:19])
+        for col in (4, 5, 6):
+            ws.cell(row=r, column=col).number_format = "#,##0.00"
+        r += 1
+
+    for i, w in enumerate([34, 26, 10, 14, 14, 14, 20], start=1):
+        ws.column_dimensions[chr(64 + i)].width = w
+    ws.freeze_panes = "A5"
+    return _xlsx_bytes(wb)

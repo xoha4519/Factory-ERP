@@ -42,13 +42,15 @@ import time
 import threading
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from contextlib import asynccontextmanager
 
+import exports
 from database import get_connection, init_db, resource_path, close_database
 
 # Local server binding for the desktop container -- loopback only, 100% offline.
@@ -64,9 +66,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Pharmaceutical Factory ERP & Inventory",
+    title="Biosis Laboratories — Factory ERP & Inventory",
     description="Offline SQLite backend for master data, procurement, billing and A/R.",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -77,6 +79,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Serve vendored, offline static assets (local Tailwind build, etc.). Resolved
+# via resource_path so it works from source AND from the PyInstaller bundle
+# (build with: --add-data "static;static").
+_static_dir = resource_path("static")
+if os.path.isdir(_static_dir):
+    app.mount("/static", StaticFiles(directory=_static_dir), name="static")
 
 
 # ===========================================================================
@@ -685,6 +694,78 @@ def api_info():
 
 
 # ===========================================================================
+# EXPORTS -- offline PDF (fpdf2) and Excel (openpyxl)
+# ---------------------------------------------------------------------------
+# All generation is server-side and fully offline. The desktop app fetches the
+# bytes and hands them to the pywebview Save As dialog; a plain browser falls
+# back to a normal download.
+# ===========================================================================
+class InvoiceExportItem(BaseModel):
+    product_id: Optional[int] = None
+    product_name: Optional[str] = None
+    quantity: float
+    rate: float
+    batch_number: Optional[str] = None
+    expiry_date: Optional[str] = None
+
+
+class InvoiceExport(BaseModel):
+    sr_no: Optional[int] = None
+    invoice_date: Optional[str] = None
+    document_type: str = "Invoice"
+    party_code: str
+    party_name: Optional[str] = None
+    city: Optional[str] = None
+    items: List[InvoiceExportItem]
+    apply_previous_balance: bool = False
+    previous_balance: float = 0.0
+    final_net_balance: Optional[float] = None
+    logistics: Optional[dict] = None
+
+
+_XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _party_name(party_code: str) -> str:
+    with get_connection() as conn:
+        row = conn.execute("SELECT party_name FROM parties WHERE party_code = ?", (party_code,)).fetchone()
+    return row["party_name"] if row else party_code
+
+
+def _attach(filename: str) -> dict:
+    return {"Content-Disposition": f'attachment; filename="{filename}"'}
+
+
+@app.post("/export/invoice/pdf", tags=["Export"])
+def export_invoice_pdf(doc: InvoiceExport):
+    """Render the active Invoice/Challan to a clean A4 PDF."""
+    pdf_bytes = exports.invoice_pdf(doc.model_dump())
+    name = f"{doc.document_type}_{doc.sr_no or 'draft'}.pdf"
+    return Response(content=pdf_bytes, media_type="application/pdf", headers=_attach(name))
+
+
+@app.get("/export/ledger/{party_code}/pdf", tags=["Export"])
+def export_ledger_pdf(party_code: str):
+    data = get_ledger(party_code)  # reuse the ledger builder (raises 404 if unknown)
+    pdf_bytes = exports.ledger_pdf(party_code, _party_name(party_code), data["entries"], data["closing_balance"])
+    return Response(content=pdf_bytes, media_type="application/pdf", headers=_attach(f"Ledger_{party_code}.pdf"))
+
+
+@app.get("/export/ledger/{party_code}/excel", tags=["Export"])
+def export_ledger_excel(party_code: str):
+    data = get_ledger(party_code)
+    xlsx = exports.ledger_xlsx(party_code, _party_name(party_code), data["entries"], data["closing_balance"])
+    return Response(content=xlsx, media_type=_XLSX_MIME, headers=_attach(f"Ledger_{party_code}.xlsx"))
+
+
+@app.get("/export/procurement/excel", tags=["Export"])
+def export_procurement_excel(category: Optional[str] = None):
+    items = list_procurement(category)  # reuse the procurement query
+    xlsx = exports.procurement_xlsx(items)
+    return Response(content=xlsx, media_type=_XLSX_MIME, headers=_attach("Procurement.xlsx"))
+
+
+# ===========================================================================
 # DESKTOP CONTAINER  (Layer 1 -- pywebview)
 # ---------------------------------------------------------------------------
 # Run the uvicorn server silently in a daemon thread and present it inside a
@@ -741,7 +822,27 @@ def _shutdown(server: uvicorn.Server, server_thread: threading.Thread) -> None:
 
 def launch_desktop() -> None:
     """Boot the server in the background, then open the native application window."""
+    import base64
     import webview  # lazy import: desktop-only, keeps `app` importable without a GUI
+
+    class _SaveApi:
+        """
+        Bridge exposed to the page (via js_api). Export buttons fetch the file
+        bytes from the local server, then call this to pop the NATIVE Save As
+        dialog and write the file wherever dad chooses -- fully offline.
+        """
+        def save_file(self, filename, b64data):
+            try:
+                win = webview.windows[0]
+                result = win.create_file_dialog(webview.SAVE_DIALOG, save_filename=filename)
+                if not result:
+                    return None  # user cancelled the dialog
+                path = result[0] if isinstance(result, (list, tuple)) else result
+                with open(path, "wb") as fh:
+                    fh.write(base64.b64decode(b64data))
+                return path
+            except Exception as exc:  # never crash the UI because a save failed
+                return {"error": str(exc)}
 
     server = _build_server()
     server_thread = threading.Thread(target=server.run, name="uvicorn-server", daemon=True)
@@ -755,12 +856,13 @@ def launch_desktop() -> None:
     # A single native window. pywebview shows only the OS window frame
     # (title bar + minimise/maximise/close) -- no browser chrome whatsoever.
     window = webview.create_window(
-        title="Pharmaceutical Factory ERP",
+        title="Biosis Laboratories",
         url=f"http://{HOST}:{PORT}",
         width=1280,
         height=800,
         min_size=(1024, 700),
         resizable=True,
+        js_api=_SaveApi(),
     )
 
     # Catch the native 'X': the moment the window closes, tear everything down.

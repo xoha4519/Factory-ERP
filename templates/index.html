@@ -3,20 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PharmaERP — Factory Inventory & Billing</title>
+  <title>Biosis Laboratories — Factory ERP</title>
 
-  <!-- Tailwind (Play CDN) -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Inter typeface -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-
+  <!-- Tailwind vendored LOCALLY for 100% offline use (served by FastAPI at /static).
+       No internet CDN is contacted at runtime. -->
+  <script src="/static/vendor/tailwind.js"></script>
   <script>
     tailwind.config = {
       theme: {
         extend: {
-          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          // System font stack -> zero web-font downloads; crisp Segoe UI on Windows 10.
+          fontFamily: {
+            sans: ['Segoe UI', 'system-ui', '-apple-system', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
+          },
         },
       },
     };
@@ -25,7 +24,7 @@
   <style>
     :root { --accent: #059669; }
     html { -webkit-font-smoothing: antialiased; }
-    body { font-feature-settings: "cv11", "ss01"; }
+    body { font-family: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif; }
     /* Refined scrollbars */
     ::-webkit-scrollbar { width: 10px; height: 10px; }
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; border: 2px solid #f8fafc; }
@@ -41,12 +40,44 @@
     .view { display: none; }
     .view.active { display: block; animation: fade .18s ease; }
     @keyframes fade { from { opacity: 0; transform: translateY(4px);} to { opacity: 1; transform: none;} }
-    /* Print: show only the printable document */
+    /* =====================================================================
+       CRITICAL PRINT FRAMEWORK  (pixel-perfect A4)
+       Hide the entire app chrome and reveal ONLY the active document. Uses
+       visibility (not display) so the document keeps its layout box, then
+       positions it at the page origin.
+       ===================================================================== */
     @media print {
-      body { background: #fff; }
-      .no-print { display: none !important; }
-      .print-area { display: block !important; box-shadow: none !important; border: none !important; }
-      #main { padding: 0 !important; }
+      @page { size: A4 portrait; margin: 15mm; }
+
+      html, body { background: #fff !important; }
+
+      /* 1) hide everything... */
+      body * { visibility: hidden !important; }
+      /* 2) ...then reveal only the active view's document container */
+      .view.active .print-area,
+      .view.active .print-area * { visibility: visible !important; }
+
+      .view.active .print-area {
+        position: absolute; left: 0; top: 0; width: 100% !important;
+        margin: 0 !important; padding: 0 !important;
+        border: none !important; border-radius: 0 !important; box-shadow: none !important;
+        background: #fff !important;
+        /* fill the page so signatures can sit at the true baseline */
+        display: flex !important; flex-direction: column; min-height: 250mm;
+      }
+
+      /* crisp dark ink on white; drop coloured chips/shadows for clean print */
+      .view.active .print-area * { color: #0f172a !important; box-shadow: none !important; }
+      .view.active .print-area [class*="bg-"] { background: #fff !important; }
+      .view.active .print-area .no-print { display: none !important; }
+
+      /* signature baselines locked to the bottom of the page */
+      .sig-row { margin-top: auto !important; padding-top: 16mm !important; }
+
+      /* tables must not split clumsily across page breaks */
+      table { width: 100% !important; page-break-inside: auto; }
+      thead { display: table-header-group; }
+      tr, td, th { page-break-inside: avoid !important; }
     }
   </style>
 </head>
@@ -61,8 +92,8 @@
           <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 9.5 9.5 4.5a3.5 3.5 0 0 1 5 5l-5 5a3.5 3.5 0 0 1-5-5Z"/><path d="m8 8 4 4"/></svg>
         </div>
         <div>
-          <div class="font-bold text-slate-900 leading-tight tracking-tight">PharmaERP</div>
-          <div class="text-[11px] text-slate-400 font-medium">Factory Suite</div>
+          <div class="font-bold text-slate-900 leading-tight tracking-tight">Biosis</div>
+          <div class="text-[11px] text-slate-400 font-medium">Laboratories</div>
         </div>
       </div>
 
@@ -315,7 +346,13 @@
               <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
                 <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
                   <h2 class="font-semibold text-slate-900">Procurement Inventory</h2>
-                  <div id="cat-filter" class="flex items-center gap-1 text-xs"></div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <div id="cat-filter" class="flex items-center gap-1 text-xs"></div>
+                    <button onclick="exportProcurementExcel()" class="btn-outline gap-1.5 text-xs" style="padding:.4rem .7rem">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 13 3 3 3-3"/><path d="M12 16V9"/></svg>
+                      Export to Excel
+                    </button>
+                  </div>
                 </div>
                 <div class="overflow-x-auto">
                   <table class="w-full text-sm">
@@ -475,7 +512,11 @@
                 </div>
                 <button class="btn-outline">Receive Payment</button>
               </form>
-              <button onclick="window.print()" class="btn-outline gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print</button>
+              <div class="flex items-end gap-2">
+                <button onclick="window.print()" class="btn-primary gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print Document</button>
+                <button onclick="exportLedger('pdf')" class="btn-outline gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>PDF</button>
+                <button onclick="exportLedger('excel')" class="btn-outline gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 13 3 3 3-3"/><path d="M12 16V9"/></svg>Excel</button>
+              </div>
             </div>
           </div>
 
@@ -509,7 +550,7 @@
   <!-- ============================ APP LOGIC ============================ -->
   <script>
     // ---- state cache -------------------------------------------------------
-    const state = { products: [], parties: [], lines: [], docType: 'Invoice', partyBalance: 0, procCat: '' };
+    const state = { products: [], parties: [], lines: [], docType: 'Invoice', partyBalance: 0, procCat: '', lastInvoiceDoc: null };
 
     // ---- tiny helpers ------------------------------------------------------
     const $ = (s) => document.querySelector(s);
@@ -821,8 +862,11 @@
       const logLine = [logistics.bilty && `Bilty ${esc(logistics.bilty)}`, logistics.packs && `${esc(logistics.packs)} packs`, logistics.shipper && `Shipper ${esc(logistics.shipper)}`].filter(Boolean).join('  ·  ');
       $('#invoice-doc').innerHTML = `
         <div class="flex items-start justify-between mb-4">
-          <div><div class="text-lg font-bold text-slate-900">${esc(inv.document_type)}</div><div class="text-xs text-slate-400">Serial #${inv.sr_no} · ${esc(inv.invoice_date)}</div></div>
-          <div class="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center"><span class="text-white font-bold text-sm">Rx</span></div>
+          <div>
+            <div class="text-base font-bold text-slate-900 leading-tight">Biosis Laboratories</div>
+            <div class="text-xs text-slate-400">${esc(inv.document_type)} · Serial #${inv.sr_no} · ${esc(inv.invoice_date)}</div>
+          </div>
+          <div class="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center"><span class="text-white font-bold text-xs tracking-tight">BL</span></div>
         </div>
         <div class="text-sm mb-3">
           <div class="font-semibold text-slate-800">${esc(party.party_name)}</div>
@@ -839,13 +883,88 @@
           <div class="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1"><span>Net Balance</span><span class="tnum">${money(inv.final_net_balance)}</span></div>
         </div>
         ${signatureBlock()}
-        <button onclick="window.print()" class="no-print btn-outline w-full justify-center mt-5 gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print document</button>`;
+        <div class="no-print grid grid-cols-2 gap-2 mt-5">
+          <button onclick="window.print()" class="btn-primary w-full justify-center gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print Document</button>
+          <button onclick="exportInvoicePDF()" class="btn-outline w-full justify-center gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Download PDF</button>
+        </div>`;
+
+      // Cache this document so "Download PDF" regenerates it exactly (incl. logistics).
+      state.lastInvoiceDoc = {
+        sr_no: inv.sr_no, invoice_date: inv.invoice_date, document_type: inv.document_type,
+        party_code: inv.party_code, party_name: party.party_name, city: party.city,
+        apply_previous_balance: !!inv.apply_previous_balance,
+        previous_balance: inv.previous_balance, final_net_balance: inv.final_net_balance,
+        logistics,
+        items: inv.items.map(it => ({
+          product_id: it.product_id,
+          product_name: (state.products.find(p => p.product_id === it.product_id) || {}).product_name || ('#' + it.product_id),
+          quantity: it.quantity, rate: it.rate, batch_number: it.batch_number, expiry_date: it.expiry_date,
+        })),
+      };
     }
     function signatureBlock() {
-      return `<div class="grid grid-cols-2 gap-8 pt-10">
+      return `<div class="sig-row grid grid-cols-2 gap-8 pt-10">
         <div class="text-center"><div class="sig-line pt-1.5 text-xs font-medium text-slate-500">Authorized Signature</div></div>
         <div class="text-center"><div class="sig-line pt-1.5 text-xs font-medium text-slate-500">Receiver Signature</div></div>
       </div>`;
+    }
+
+    // ---- EXPORTS (PDF / Excel) --------------------------------------------
+    // Fetch the file bytes from the local server, then save via the native
+    // pywebview "Save As" dialog (desktop) or a normal download (browser).
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onloadend = () => resolve(String(r.result).split(',')[1]);
+        r.onerror = reject;
+        r.readAsDataURL(blob);
+      });
+    }
+    async function saveBlob(filename, blob) {
+      const bridge = window.pywebview && window.pywebview.api && window.pywebview.api.save_file;
+      if (bridge) {
+        const b64 = await blobToBase64(blob);
+        const res = await window.pywebview.api.save_file(filename, b64);
+        if (res && res.error) toast('Save failed: ' + res.error, 'error');
+        else if (res) toast('Saved to ' + res);
+        else toast('Save cancelled', 'info');
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('Downloaded ' + filename);
+      }
+    }
+    async function exportInvoicePDF() {
+      if (!state.lastInvoiceDoc) return toast('Generate a document first', 'error');
+      try {
+        const res = await fetch('/export/invoice/pdf', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(state.lastInvoiceDoc),
+        });
+        if (!res.ok) throw new Error('PDF generation failed');
+        await saveBlob(`${state.lastInvoiceDoc.document_type}_${state.lastInvoiceDoc.sr_no || 'draft'}.pdf`, await res.blob());
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function exportLedger(kind) {
+      const code = $('#ledger-party').value;
+      if (!code) return toast('Select a party first', 'error');
+      const ext = kind === 'pdf' ? 'pdf' : 'xlsx';
+      try {
+        const res = await fetch(`/export/ledger/${encodeURIComponent(code)}/${kind === 'pdf' ? 'pdf' : 'excel'}`);
+        if (!res.ok) throw new Error('Export failed');
+        await saveBlob(`Ledger_${code}.${ext}`, await res.blob());
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function exportProcurementExcel() {
+      const q = state.procCat ? `?category=${encodeURIComponent(state.procCat)}` : '';
+      try {
+        const res = await fetch(`/export/procurement/excel${q}`);
+        if (!res.ok) throw new Error('Export failed');
+        await saveBlob('Procurement.xlsx', await res.blob());
+      } catch (e) { toast(e.message, 'error'); }
     }
 
     // ---- 5. LEDGER ---------------------------------------------------------
@@ -891,7 +1010,7 @@
               <tbody>${rows || emptyRow(7, 'No transactions yet')}</tbody>
             </table>
           </div>
-          <div class="px-6 pb-8 pt-4">${signatureBlock()}</div>`;
+          <div class="px-6 pb-8 pt-4 sig-row">${signatureBlock()}</div>`;
       } catch (e) { toast(e.message, 'error'); }
     }
     $('#payment-form').addEventListener('submit', async (e) => {
