@@ -1,0 +1,8 @@
+# --- Runtime dependencies -------------------------------------------------
+fastapi>=0.110,<1.0
+uvicorn[standard]>=0.29
+pydantic>=2.6,<3.0
+
+# --- Build-time only (install on the dev machine to produce the .exe) ------
+# Not imported by the app; kept here as a reminder for the Windows packaging step.
+# pyinstaller>=6.0

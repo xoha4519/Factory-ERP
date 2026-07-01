@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PharmaERP — Factory Inventory & Billing</title>
+
+  <!-- Tailwind (Play CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter typeface -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    :root { --accent: #059669; }
+    html { -webkit-font-smoothing: antialiased; }
+    body { font-feature-settings: "cv11", "ss01"; }
+    /* Refined scrollbars */
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; border: 2px solid #f8fafc; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    /* Active nav pill */
+    .nav-item.active { background: #ecfdf5; color: #047857; }
+    .nav-item.active .nav-ico { color: #059669; }
+    /* Tabular numerals for money columns */
+    .tnum { font-variant-numeric: tabular-nums; }
+    /* Signature baseline */
+    .sig-line { border-top: 1.5px solid #334155; }
+    /* Views */
+    .view { display: none; }
+    .view.active { display: block; animation: fade .18s ease; }
+    @keyframes fade { from { opacity: 0; transform: translateY(4px);} to { opacity: 1; transform: none;} }
+    /* Print: show only the printable document */
+    @media print {
+      body { background: #fff; }
+      .no-print { display: none !important; }
+      .print-area { display: block !important; box-shadow: none !important; border: none !important; }
+      #main { padding: 0 !important; }
+    }
+  </style>
+</head>
+
+<body class="bg-slate-50 text-slate-800 font-sans antialiased">
+  <div class="flex min-h-screen">
+
+    <!-- ============================ SIDEBAR ============================ -->
+    <aside class="no-print w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col fixed inset-y-0 left-0 z-20">
+      <div class="h-16 flex items-center gap-3 px-6 border-b border-slate-200">
+        <div class="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 9.5 9.5 4.5a3.5 3.5 0 0 1 5 5l-5 5a3.5 3.5 0 0 1-5-5Z"/><path d="m8 8 4 4"/></svg>
+        </div>
+        <div>
+          <div class="font-bold text-slate-900 leading-tight tracking-tight">PharmaERP</div>
+          <div class="text-[11px] text-slate-400 font-medium">Factory Suite</div>
+        </div>
+      </div>
+
+      <nav class="flex-1 px-3 py-4 space-y-1">
+        <button data-view="dashboard" class="nav-item active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
+          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+          Dashboard
+        </button>
+        <button data-view="directory" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
+          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Products &amp; Parties
+        </button>
+        <button data-view="procurement" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
+          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          Procurement
+        </button>
+        <button data-view="billing" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
+          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>
+          Billing Engine
+        </button>
+        <button data-view="ledger" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
+          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
+          Customer Ledger
+        </button>
+      </nav>
+
+      <div class="px-4 py-3 border-t border-slate-200">
+        <div class="flex items-center gap-2 text-xs text-slate-400">
+          <span id="conn-dot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+          <span id="conn-text">Connecting…</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ============================ MAIN ============================ -->
+    <div class="flex-1 ml-64 flex flex-col min-w-0">
+      <header class="no-print sticky top-0 z-10 h-16 bg-white/90 backdrop-blur border-b border-slate-200 flex items-center justify-between px-8">
+        <div>
+          <h1 id="page-title" class="text-[17px] font-semibold text-slate-900 tracking-tight leading-tight">Dashboard</h1>
+          <p id="page-sub" class="text-xs text-slate-400">Overview of factory activity</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="refreshCurrent()" class="inline-flex items-center gap-2 text-sm font-medium text-slate-600 border border-slate-300 rounded-lg px-3 py-2 hover:bg-slate-50 transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      <main id="main" class="flex-1 p-8">
+
+        <!-- ==================== 1. DASHBOARD ==================== -->
+        <section id="view-dashboard" class="view active">
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-slate-400 uppercase tracking-wide">Products</span>
+                <span class="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
+              </div>
+              <div id="m-products" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-slate-400 uppercase tracking-wide">Parties</span>
+                <span class="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></span>
+              </div>
+              <div id="m-parties" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-slate-400 uppercase tracking-wide">Outstanding</span>
+                <span class="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
+              </div>
+              <div id="m-receivable" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
+              <div class="text-xs text-slate-400 mt-1">Total receivable across parties</div>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-slate-400 uppercase tracking-wide">Low-Stock Alerts</span>
+                <span class="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+              </div>
+              <div id="m-lowstock" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
+              <div class="text-xs text-slate-400 mt-1">Products at or below alert level</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Recent billing -->
+            <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm">
+              <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h2 class="font-semibold text-slate-900">Recent Billing Activity</h2>
+                <button onclick="switchView('billing')" class="text-xs font-medium text-emerald-600 hover:text-emerald-700">New invoice →</button>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                  <thead>
+                    <tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                      <th class="px-5 py-3 font-medium">Sr #</th>
+                      <th class="px-5 py-3 font-medium">Date</th>
+                      <th class="px-5 py-3 font-medium">Party</th>
+                      <th class="px-5 py-3 font-medium">Type</th>
+                      <th class="px-5 py-3 font-medium text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dash-invoices" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Low stock feed -->
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+              <div class="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                <h2 class="font-semibold text-slate-900">Low-Stock Feed</h2>
+              </div>
+              <div id="dash-lowstock" class="p-3 space-y-2 max-h-[360px] overflow-y-auto"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 2. DIRECTORY ==================== -->
+        <section id="view-directory" class="view">
+          <!-- Products -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6">
+            <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <h2 class="font-semibold text-slate-900">Product Catalogue</h2>
+              <div class="relative">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input id="prod-search" oninput="filterTable('prod-search','products-body')" placeholder="Search products…" class="pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg w-56 focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 outline-none" />
+              </div>
+            </div>
+            <!-- add product -->
+            <form id="product-form" class="px-5 py-4 border-b border-slate-100 grid grid-cols-2 md:grid-cols-6 gap-3 bg-slate-50/60">
+              <input name="product_name" required placeholder="Product name" class="col-span-2 input" />
+              <input name="packing_unit" placeholder="Packing (e.g. Box/100)" class="input" />
+              <input name="fixed_net_trade_price" type="number" step="0.01" min="0" placeholder="Net price" class="input" />
+              <input name="min_stock_alert_level" type="number" step="1" min="0" placeholder="Min alert" class="input" />
+              <div class="flex gap-2">
+                <input name="current_stock" type="number" step="1" min="0" placeholder="Opening stock" class="input w-full" />
+                <button class="btn-primary shrink-0">Add</button>
+              </div>
+            </form>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                    <th class="px-5 py-3 font-medium">ID</th>
+                    <th class="px-5 py-3 font-medium">Name</th>
+                    <th class="px-5 py-3 font-medium">Packing</th>
+                    <th class="px-5 py-3 font-medium text-right">Net Price</th>
+                    <th class="px-5 py-3 font-medium text-right">Min</th>
+                    <th class="px-5 py-3 font-medium text-right">In Stock</th>
+                  </tr>
+                </thead>
+                <tbody id="products-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Parties -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+            <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <h2 class="font-semibold text-slate-900">Party Directory</h2>
+              <div class="relative">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input id="party-search" oninput="filterTable('party-search','parties-body')" placeholder="Search parties…" class="pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg w-56 focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 outline-none" />
+              </div>
+            </div>
+            <form id="party-form" class="px-5 py-4 border-b border-slate-100 grid grid-cols-2 md:grid-cols-6 gap-3 bg-slate-50/60">
+              <input name="party_code" required placeholder="Code *" class="input" />
+              <input name="party_name" required placeholder="Party name *" class="col-span-2 input" />
+              <input name="city" placeholder="City" class="input" />
+              <select name="party_type" class="input">
+                <option value="Recipient">Recipient</option>
+                <option value="Supplier">Supplier</option>
+              </select>
+              <button class="btn-primary">Add Party</button>
+              <input name="address" placeholder="Address" class="col-span-2 md:col-span-6 input" />
+            </form>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                    <th class="px-5 py-3 font-medium">Code</th>
+                    <th class="px-5 py-3 font-medium">Name</th>
+                    <th class="px-5 py-3 font-medium">City</th>
+                    <th class="px-5 py-3 font-medium">Type</th>
+                  </tr>
+                </thead>
+                <tbody id="parties-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 3. PROCUREMENT ==================== -->
+        <section id="view-procurement" class="view">
+          <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+            <!-- Left: log form -->
+            <div class="lg:col-span-2">
+              <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+                <div class="px-5 py-4 border-b border-slate-100">
+                  <h2 class="font-semibold text-slate-900">Log Incoming Stock</h2>
+                  <p class="text-xs text-slate-400 mt-0.5">Third-party & contract material tracking</p>
+                </div>
+                <form id="procurement-form" class="p-5 space-y-4">
+                  <div>
+                    <label class="lbl">Material name</label>
+                    <input name="material_name" required placeholder="e.g. API Powder" class="input w-full" />
+                  </div>
+                  <div>
+                    <label class="lbl">Category</label>
+                    <div class="grid grid-cols-1 gap-2 mt-1" id="cat-radios">
+                      <label class="cat-opt"><input type="radio" name="category" value="Raw Material" checked class="peer sr-only"><span class="cat-pill">Raw Material</span></label>
+                      <label class="cat-opt"><input type="radio" name="category" value="Packaging Material" class="peer sr-only"><span class="cat-pill">Packaging Material</span></label>
+                      <label class="cat-opt"><input type="radio" name="category" value="Containers/Primary Packaging" class="peer sr-only"><span class="cat-pill">Containers / Primary Packaging</span></label>
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <label class="lbl">Received</label>
+                      <input name="received" type="number" step="0.01" min="0" value="0" class="input w-full" />
+                    </div>
+                    <div>
+                      <label class="lbl">Used</label>
+                      <input name="used" type="number" step="0.01" min="0" value="0" class="input w-full" />
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <label class="lbl">Unit</label>
+                      <input name="unit" placeholder="kg / pcs / rolls" class="input w-full" />
+                    </div>
+                    <div>
+                      <label class="lbl">Supplier code <span class="text-slate-300">(optional)</span></label>
+                      <input name="supplier_code" placeholder="e.g. SUP01" class="input w-full" />
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between rounded-lg bg-slate-50 border border-slate-200 px-4 py-3">
+                    <span class="text-xs text-slate-500">Left is auto-calculated by the backend</span>
+                    <span id="left-preview" class="text-lg font-bold text-emerald-600 tnum">0.00</span>
+                  </div>
+                  <button class="btn-primary w-full justify-center">Save Material Entry</button>
+                </form>
+              </div>
+            </div>
+
+            <!-- Right: ledger table -->
+            <div class="lg:col-span-3">
+              <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+                  <h2 class="font-semibold text-slate-900">Procurement Inventory</h2>
+                  <div id="cat-filter" class="flex items-center gap-1 text-xs"></div>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-sm">
+                    <thead>
+                      <tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                        <th class="px-4 py-3 font-medium">Material</th>
+                        <th class="px-4 py-3 font-medium">Category</th>
+                        <th class="px-4 py-3 font-medium text-right">Received</th>
+                        <th class="px-4 py-3 font-medium text-right">Used</th>
+                        <th class="px-4 py-3 font-medium text-right">Left</th>
+                        <th class="px-4 py-3 font-medium text-right no-print">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="procurement-body" class="divide-y divide-slate-100"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 4. BILLING ==================== -->
+        <section id="view-billing" class="view">
+          <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
+            <!-- Builder -->
+            <div class="xl:col-span-3 no-print">
+              <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                  <h2 class="font-semibold text-slate-900">Create Document</h2>
+                  <div class="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                    <button type="button" data-doctype="Invoice" class="doctype-btn px-3 py-1.5 text-xs font-medium rounded-md bg-white shadow-sm text-slate-900">Invoice</button>
+                    <button type="button" data-doctype="Estimate" class="doctype-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-500">Estimate</button>
+                  </div>
+                </div>
+
+                <div class="p-5 space-y-5">
+                  <!-- party + logistics -->
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label class="lbl">Party</label>
+                      <select id="bill-party" class="input w-full"><option value="">Select party…</option></select>
+                      <div class="mt-2 flex items-center gap-4 text-xs">
+                        <span class="text-slate-400">Code: <span id="bill-party-code" class="font-semibold text-slate-700">—</span></span>
+                        <span class="text-slate-400">Balance: <span id="bill-party-bal" class="font-semibold text-slate-700 tnum">—</span></span>
+                      </div>
+                    </div>
+                    <div>
+                      <label class="lbl">Document date</label>
+                      <input id="bill-date" type="date" class="input w-full" />
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                    <div><label class="lbl">Bilty No.</label><input id="log-bilty" placeholder="e.g. 44821" class="input w-full" /></div>
+                    <div><label class="lbl">Packs</label><input id="log-packs" placeholder="e.g. 24" class="input w-full" /></div>
+                    <div><label class="lbl">Shipper</label><input id="log-shipper" placeholder="e.g. 6x224" class="input w-full" /></div>
+                  </div>
+
+                  <!-- line builder -->
+                  <div class="rounded-lg border border-slate-200">
+                    <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wide">Add line item</div>
+                    <div class="p-4 grid grid-cols-2 md:grid-cols-12 gap-3 items-end">
+                      <div class="md:col-span-4">
+                        <label class="lbl">Product</label>
+                        <select id="line-product" class="input w-full"><option value="">Select…</option></select>
+                      </div>
+                      <div class="md:col-span-2">
+                        <label class="lbl">Rate</label>
+                        <input id="line-rate" type="number" readonly class="input w-full bg-slate-50 tnum" placeholder="auto" />
+                      </div>
+                      <div class="md:col-span-2">
+                        <label class="lbl">Qty</label>
+                        <input id="line-qty" type="number" step="1" min="1" value="1" class="input w-full tnum" />
+                      </div>
+                      <div class="md:col-span-2">
+                        <label class="lbl">Batch #</label>
+                        <input id="line-batch" placeholder="B001" class="input w-full" />
+                      </div>
+                      <div class="md:col-span-2">
+                        <label class="lbl">Expiry</label>
+                        <input id="line-expiry" type="date" class="input w-full" />
+                      </div>
+                      <div class="md:col-span-12">
+                        <button type="button" onclick="addLine()" class="btn-outline w-full justify-center">+ Add to document</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- lines table -->
+                  <div class="overflow-x-auto rounded-lg border border-slate-200">
+                    <table class="w-full text-sm">
+                      <thead>
+                        <tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-200 bg-slate-50">
+                          <th class="px-4 py-2.5 font-medium">Product</th>
+                          <th class="px-4 py-2.5 font-medium">Batch</th>
+                          <th class="px-4 py-2.5 font-medium">Expiry</th>
+                          <th class="px-4 py-2.5 font-medium text-right">Qty</th>
+                          <th class="px-4 py-2.5 font-medium text-right">Rate</th>
+                          <th class="px-4 py-2.5 font-medium text-right">Net</th>
+                          <th class="px-2 py-2.5"></th>
+                        </tr>
+                      </thead>
+                      <tbody id="lines-body" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                  </div>
+
+                  <!-- totals + toggle -->
+                  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pt-2">
+                    <div class="flex items-center gap-3">
+                      <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="carry-toggle" class="sr-only peer" onchange="renderTotals()">
+                        <div class="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:bg-emerald-600 transition-colors"></div>
+                        <div class="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform peer-checked:translate-x-5"></div>
+                      </label>
+                      <span class="text-sm font-medium text-slate-700">Carry Forward Outstanding Balance?</span>
+                    </div>
+                    <div class="text-right space-y-1 min-w-[220px]">
+                      <div class="flex justify-between text-sm text-slate-500"><span>Subtotal</span><span id="t-subtotal" class="tnum font-medium text-slate-700">Rs 0.00</span></div>
+                      <div id="t-prev-row" class="flex justify-between text-sm text-slate-500 hidden"><span>Previous balance</span><span id="t-prev" class="tnum font-medium text-slate-700">Rs 0.00</span></div>
+                      <div class="flex justify-between text-base font-bold text-slate-900 border-t border-slate-200 pt-1"><span>Net Balance</span><span id="t-grand" class="tnum">Rs 0.00</span></div>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-3">
+                    <label class="inline-flex items-center gap-2 text-xs text-slate-500"><input type="checkbox" id="allow-neg" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"> Allow overselling (skip stock guard)</label>
+                    <button onclick="saveInvoice()" id="save-invoice-btn" class="btn-primary">Save &amp; Generate</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Document preview -->
+            <div class="xl:col-span-2">
+              <div id="invoice-doc" class="print-area bg-white rounded-xl border border-slate-200 shadow-sm p-6 min-h-[400px]">
+                <div class="h-full flex flex-col items-center justify-center text-center text-slate-300 py-16">
+                  <svg class="w-12 h-12 mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/></svg>
+                  <p class="text-sm font-medium text-slate-400">Your generated document will appear here</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 5. LEDGER ==================== -->
+        <section id="view-ledger" class="view">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6 no-print">
+            <div class="px-5 py-4 flex flex-wrap items-end gap-4">
+              <div class="flex-1 min-w-[220px]">
+                <label class="lbl">Select party</label>
+                <select id="ledger-party" class="input w-full" onchange="loadLedger()"><option value="">Choose a party…</option></select>
+              </div>
+              <form id="payment-form" class="flex items-end gap-2 flex-wrap">
+                <div><label class="lbl">Payment</label><input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" class="input w-28 tnum" required /></div>
+                <div>
+                  <label class="lbl">Mode</label>
+                  <select name="payment_mode" class="input"><option>Cash</option><option>Bank</option><option>Cheque</option></select>
+                </div>
+                <button class="btn-outline">Receive Payment</button>
+              </form>
+              <button onclick="window.print()" class="btn-outline gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print</button>
+            </div>
+          </div>
+
+          <div id="ledger-doc" class="print-area bg-white rounded-xl border border-slate-200 shadow-sm">
+            <div class="p-16 text-center text-slate-300">
+              <p class="text-sm font-medium">Select a party to view their financial ledger</p>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- Toasts -->
+  <div id="toasts" class="fixed top-5 right-5 z-50 space-y-2 w-80"></div>
+
+  <!-- Shared component classes via Tailwind @apply-like utility (defined inline) -->
+  <style>
+    .input { border: 1px solid #cbd5e1; border-radius: 0.5rem; padding: 0.5rem 0.75rem; font-size: 0.875rem; color: #1e293b; background: #fff; outline: none; transition: box-shadow .15s, border-color .15s; }
+    .input:focus { border-color: #059669; box-shadow: 0 0 0 3px rgba(5,150,105,.18); }
+    .lbl { display:block; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #94a3b8; margin-bottom: 0.35rem; }
+    .btn-primary { display:inline-flex; align-items:center; gap:.4rem; background:#059669; color:#fff; font-size:.875rem; font-weight:500; padding:.5rem 1rem; border-radius:.5rem; transition:background .15s; }
+    .btn-primary:hover { background:#047857; }
+    .btn-outline { display:inline-flex; align-items:center; gap:.4rem; border:1px solid #cbd5e1; color:#334155; font-size:.875rem; font-weight:500; padding:.5rem 1rem; border-radius:.5rem; background:#fff; transition:background .15s; }
+    .btn-outline:hover { background:#f8fafc; }
+    .cat-pill { display:block; text-align:center; font-size:.8rem; font-weight:500; color:#475569; border:1px solid #e2e8f0; border-radius:.5rem; padding:.55rem .5rem; cursor:pointer; transition:all .15s; }
+    .peer:checked + .cat-pill { border-color:#059669; background:#ecfdf5; color:#047857; box-shadow: 0 0 0 1px #059669 inset; }
+  </style>
+
+  <!-- ============================ APP LOGIC ============================ -->
+  <script>
+    // ---- state cache -------------------------------------------------------
+    const state = { products: [], parties: [], lines: [], docType: 'Invoice', partyBalance: 0, procCat: '' };
+
+    // ---- tiny helpers ------------------------------------------------------
+    const $ = (s) => document.querySelector(s);
+    const fmt = (n) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const money = (n) => 'Rs ' + fmt(n);
+    const esc = (s) => (s == null ? '' : String(s)).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+    const todayISO = () => new Date().toISOString().slice(0, 10);
+
+    async function api(path, opts = {}) {
+      const cfg = { headers: { 'Content-Type': 'application/json' }, ...opts };
+      if (opts.body) cfg.body = JSON.stringify(opts.body);
+      const res = await fetch(path, cfg);
+      if (!res.ok) {
+        let detail; try { detail = (await res.json()).detail; } catch (e) { detail = res.statusText; }
+        throw new Error(typeof detail === 'string' ? detail : ('HTTP ' + res.status));
+      }
+      return res.status === 204 ? null : res.json();
+    }
+
+    function toast(msg, type = 'success') {
+      const colors = { success: 'border-emerald-500 text-emerald-800 bg-emerald-50', error: 'border-red-500 text-red-800 bg-red-50', info: 'border-slate-400 text-slate-700 bg-white' };
+      const el = document.createElement('div');
+      el.className = `border-l-4 ${colors[type]} shadow-lg rounded-lg px-4 py-3 text-sm font-medium flex items-start gap-2 animate-pulse-none`;
+      el.style.animation = 'fade .2s ease';
+      el.innerHTML = `<span>${esc(msg)}</span>`;
+      $('#toasts').appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 300); }, 3200);
+    }
+
+    function filterTable(inputId, bodyId) {
+      const q = $('#' + inputId).value.toLowerCase();
+      [...document.querySelectorAll('#' + bodyId + ' tr')].forEach(tr => {
+        tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    }
+
+    // ---- navigation --------------------------------------------------------
+    const TITLES = {
+      dashboard: ['Dashboard', 'Overview of factory activity'],
+      directory: ['Products & Parties', 'Master data directory'],
+      procurement: ['Procurement', 'Received · Used · Left tracking'],
+      billing: ['Billing Engine', 'Create invoices & delivery challans'],
+      ledger: ['Customer Ledger', 'Accounts receivable statements'],
+    };
+    function switchView(name) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      $('#view-' + name).classList.add('active');
+      document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === name));
+      $('#page-title').textContent = TITLES[name][0];
+      $('#page-sub').textContent = TITLES[name][1];
+      loaders[name] && loaders[name]();
+    }
+    document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('click', () => switchView(btn.dataset.view)));
+
+    const loaders = {
+      dashboard: loadDashboard,
+      directory: loadDirectory,
+      procurement: loadProcurement,
+      billing: loadBillingSelects,
+      ledger: loadLedgerParties,
+    };
+    function refreshCurrent() {
+      const active = document.querySelector('.nav-item.active').dataset.view;
+      loaders[active] && loaders[active]();
+      toast('Refreshed', 'info');
+    }
+
+    // ---- 1. DASHBOARD ------------------------------------------------------
+    async function loadDashboard() {
+      try {
+        const [products, parties, invoices, low] = await Promise.all([
+          api('/products'), api('/parties'), api('/invoices'), api('/products/low-stock')
+        ]);
+        $('#m-products').textContent = products.length;
+        $('#m-parties').textContent = parties.length;
+        $('#m-lowstock').textContent = low.length;
+
+        // outstanding receivable across parties
+        const balances = await Promise.all(parties.map(p =>
+          api(`/ledger/${encodeURIComponent(p.party_code)}/balance`).then(r => r.balance).catch(() => 0)));
+        const receivable = balances.reduce((a, b) => a + (b > 0 ? b : 0), 0);
+        $('#m-receivable').textContent = money(receivable);
+
+        const pmap = Object.fromEntries(parties.map(p => [p.party_code, p.party_name]));
+        const rows = invoices.slice(0, 7).map(inv => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-5 py-3 font-medium text-slate-900">#${inv.sr_no}</td>
+            <td class="px-5 py-3 text-slate-500">${esc(inv.invoice_date)}</td>
+            <td class="px-5 py-3">${esc(pmap[inv.party_code] || inv.party_code)}</td>
+            <td class="px-5 py-3"><span class="text-xs px-2 py-0.5 rounded-full ${inv.document_type === 'Invoice' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${esc(inv.document_type)}</span></td>
+            <td class="px-5 py-3 text-right tnum font-medium">${money(inv.final_net_balance)}</td>
+          </tr>`).join('');
+        $('#dash-invoices').innerHTML = rows || emptyRow(5, 'No documents yet');
+
+        $('#dash-lowstock').innerHTML = low.length ? low.map(p => `
+          <div class="flex items-center justify-between px-3 py-2.5 rounded-lg bg-amber-50/60 border border-amber-100">
+            <div><div class="text-sm font-medium text-slate-800">${esc(p.product_name)}</div><div class="text-xs text-slate-400">Min ${fmt(p.min_stock_alert_level)} ${esc(p.packing_unit || '')}</div></div>
+            <div class="text-right"><div class="text-sm font-bold text-amber-700 tnum">${fmt(p.current_stock)}</div><div class="text-[10px] uppercase tracking-wide text-amber-500">in stock</div></div>
+          </div>`).join('') : `<div class="text-center text-sm text-slate-400 py-10">All products above alert level ✓</div>`;
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    const emptyRow = (cols, msg) => `<tr><td colspan="${cols}" class="px-5 py-10 text-center text-slate-400 text-sm">${msg}</td></tr>`;
+
+    // ---- 2. DIRECTORY ------------------------------------------------------
+    async function loadDirectory() {
+      try {
+        const [products, parties] = await Promise.all([api('/products'), api('/parties')]);
+        state.products = products; state.parties = parties;
+        $('#products-body').innerHTML = products.length ? products.map(p => {
+          const low = p.current_stock <= p.min_stock_alert_level;
+          return `<tr class="hover:bg-slate-50">
+            <td class="px-5 py-3 text-slate-400">#${p.product_id}</td>
+            <td class="px-5 py-3 font-medium text-slate-900">${esc(p.product_name)}</td>
+            <td class="px-5 py-3 text-slate-500">${esc(p.packing_unit || '—')}</td>
+            <td class="px-5 py-3 text-right tnum">${money(p.fixed_net_trade_price)}</td>
+            <td class="px-5 py-3 text-right tnum text-slate-500">${fmt(p.min_stock_alert_level)}</td>
+            <td class="px-5 py-3 text-right"><span class="tnum font-medium ${low ? 'text-amber-600' : 'text-slate-700'}">${fmt(p.current_stock)}</span>${low ? ' <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 align-middle">LOW</span>' : ''}</td>
+          </tr>`;
+        }).join('') : emptyRow(6, 'No products — add one above');
+
+        $('#parties-body').innerHTML = parties.length ? parties.map(p => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-5 py-3 font-mono text-xs font-semibold text-slate-700">${esc(p.party_code)}</td>
+            <td class="px-5 py-3 font-medium text-slate-900">${esc(p.party_name)}</td>
+            <td class="px-5 py-3 text-slate-500">${esc(p.city || '—')}</td>
+            <td class="px-5 py-3"><span class="text-xs px-2 py-0.5 rounded-full ${p.party_type === 'Supplier' ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'}">${esc(p.party_type)}</span></td>
+          </tr>`).join('') : emptyRow(4, 'No parties — add one above');
+      } catch (e) { toast(e.message, 'error'); }
+    }
+
+    $('#product-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      try {
+        await api('/products', { method: 'POST', body: {
+          product_name: f.get('product_name'),
+          packing_unit: f.get('packing_unit') || null,
+          fixed_net_trade_price: parseFloat(f.get('fixed_net_trade_price') || 0),
+          min_stock_alert_level: parseFloat(f.get('min_stock_alert_level') || 0),
+          current_stock: parseFloat(f.get('current_stock') || 0),
+        }});
+        toast('Product added'); e.target.reset(); loadDirectory();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    $('#party-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      try {
+        await api('/parties', { method: 'POST', body: {
+          party_code: f.get('party_code'), party_name: f.get('party_name'),
+          city: f.get('city') || null, address: f.get('address') || null,
+          party_type: f.get('party_type'),
+        }});
+        toast('Party added'); e.target.reset(); loadDirectory();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // ---- 3. PROCUREMENT ----------------------------------------------------
+    const CATS = ['Raw Material', 'Packaging Material', 'Containers/Primary Packaging'];
+    function renderCatFilter() {
+      const chips = [['', 'All'], ...CATS.map(c => [c, c])];
+      $('#cat-filter').innerHTML = chips.map(([v, label]) => `
+        <button onclick="state.procCat='${v.replace(/'/g, "")}';loadProcurement()" class="px-2.5 py-1 rounded-full border ${state.procCat === v ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}">${label}</button>`).join('');
+    }
+    async function loadProcurement() {
+      renderCatFilter();
+      try {
+        const path = state.procCat ? `/procurement?category=${encodeURIComponent(state.procCat)}` : '/procurement';
+        const items = await api(path);
+        $('#procurement-body').innerHTML = items.length ? items.map(it => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 font-medium text-slate-900">${esc(it.material_name)}<div class="text-xs text-slate-400">${esc(it.unit || '')}</div></td>
+            <td class="px-4 py-3"><span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${esc(it.category)}</span></td>
+            <td class="px-4 py-3 text-right tnum text-slate-600">${fmt(it.received)}</td>
+            <td class="px-4 py-3 text-right tnum text-slate-600">${fmt(it.used)}</td>
+            <td class="px-4 py-3 text-right tnum font-bold ${it.quantity_left <= 0 ? 'text-red-600' : 'text-emerald-600'}">${fmt(it.quantity_left)}</td>
+            <td class="px-4 py-3 text-right no-print whitespace-nowrap">
+              <button onclick="moveStock(${it.item_id},'receive')" class="text-xs px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50">+ Receive</button>
+              <button onclick="moveStock(${it.item_id},'use')" class="text-xs px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50">− Use</button>
+            </td>
+          </tr>`).join('') : emptyRow(6, 'No materials logged');
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function moveStock(id, kind) {
+      const q = parseFloat(prompt(`Quantity to ${kind}:`, '0'));
+      if (!q || q <= 0) return;
+      try { await api(`/procurement/${id}/${kind}`, { method: 'POST', body: { quantity: q } }); toast(`${kind === 'receive' ? 'Received' : 'Used'} ${q}`); loadProcurement(); }
+      catch (e) { toast(e.message, 'error'); }
+    }
+    // live "Left" preview
+    $('#procurement-form').addEventListener('input', (e) => {
+      const f = new FormData($('#procurement-form'));
+      $('#left-preview').textContent = fmt((parseFloat(f.get('received')) || 0) - (parseFloat(f.get('used')) || 0));
+    });
+    $('#procurement-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      try {
+        await api('/procurement', { method: 'POST', body: {
+          material_name: f.get('material_name'), category: f.get('category'),
+          unit: f.get('unit') || null, supplier_code: f.get('supplier_code') || null,
+          received: parseFloat(f.get('received') || 0), used: parseFloat(f.get('used') || 0),
+        }});
+        toast('Material entry saved'); e.target.reset(); $('#left-preview').textContent = '0.00'; loadProcurement();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // ---- 4. BILLING --------------------------------------------------------
+    async function loadBillingSelects() {
+      try {
+        const [parties, products] = await Promise.all([api('/parties'), api('/products')]);
+        state.parties = parties; state.products = products;
+        $('#bill-party').innerHTML = '<option value="">Select party…</option>' +
+          parties.map(p => `<option value="${esc(p.party_code)}">${esc(p.party_name)} (${esc(p.party_code)})</option>`).join('');
+        $('#line-product').innerHTML = '<option value="">Select…</option>' +
+          products.map(p => `<option value="${p.product_id}">${esc(p.product_name)} — ${money(p.fixed_net_trade_price)}</option>`).join('');
+        if (!$('#bill-date').value) $('#bill-date').value = todayISO();
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    // doctype toggle
+    document.querySelectorAll('.doctype-btn').forEach(b => b.addEventListener('click', () => {
+      state.docType = b.dataset.doctype;
+      document.querySelectorAll('.doctype-btn').forEach(x => {
+        const on = x.dataset.doctype === state.docType;
+        x.classList.toggle('bg-white', on); x.classList.toggle('shadow-sm', on);
+        x.classList.toggle('text-slate-900', on); x.classList.toggle('text-slate-500', !on);
+      });
+    }));
+    // party -> code + balance
+    $('#bill-party').addEventListener('change', async (e) => {
+      const code = e.target.value;
+      $('#bill-party-code').textContent = code || '—';
+      if (!code) { $('#bill-party-bal').textContent = '—'; state.partyBalance = 0; renderTotals(); return; }
+      try { const b = await api(`/ledger/${encodeURIComponent(code)}/balance`); state.partyBalance = b.balance; $('#bill-party-bal').textContent = money(b.balance); }
+      catch { state.partyBalance = 0; }
+      renderTotals();
+    });
+    // product -> auto rate
+    $('#line-product').addEventListener('change', (e) => {
+      const p = state.products.find(x => x.product_id == e.target.value);
+      $('#line-rate').value = p ? p.fixed_net_trade_price : '';
+    });
+    function addLine() {
+      const pid = $('#line-product').value;
+      const p = state.products.find(x => x.product_id == pid);
+      if (!p) return toast('Select a product', 'error');
+      const qty = parseFloat($('#line-qty').value);
+      if (!qty || qty <= 0) return toast('Enter a valid quantity', 'error');
+      state.lines.push({ product_id: p.product_id, product_name: p.product_name, rate: p.fixed_net_trade_price, quantity: qty, batch_number: $('#line-batch').value || null, expiry_date: $('#line-expiry').value || null });
+      $('#line-product').value = ''; $('#line-rate').value = ''; $('#line-qty').value = 1; $('#line-batch').value = ''; $('#line-expiry').value = '';
+      renderLines();
+    }
+    function removeLine(i) { state.lines.splice(i, 1); renderLines(); }
+    function renderLines() {
+      $('#lines-body').innerHTML = state.lines.length ? state.lines.map((l, i) => `
+        <tr>
+          <td class="px-4 py-2.5 font-medium text-slate-800">${esc(l.product_name)}</td>
+          <td class="px-4 py-2.5 text-slate-500">${esc(l.batch_number || '—')}</td>
+          <td class="px-4 py-2.5 text-slate-500">${esc(l.expiry_date || '—')}</td>
+          <td class="px-4 py-2.5 text-right tnum">${fmt(l.quantity)}</td>
+          <td class="px-4 py-2.5 text-right tnum">${fmt(l.rate)}</td>
+          <td class="px-4 py-2.5 text-right tnum font-medium">${money(l.quantity * l.rate)}</td>
+          <td class="px-2 py-2.5 text-right"><button onclick="removeLine(${i})" class="text-slate-300 hover:text-red-500">✕</button></td>
+        </tr>`).join('') : emptyRow(7, 'No line items yet');
+      renderTotals();
+    }
+    function renderTotals() {
+      const subtotal = state.lines.reduce((a, l) => a + l.quantity * l.rate, 0);
+      const carry = $('#carry-toggle').checked;
+      const prev = carry ? state.partyBalance : 0;
+      $('#t-subtotal').textContent = money(subtotal);
+      $('#t-prev-row').classList.toggle('hidden', !carry);
+      $('#t-prev').textContent = money(prev);
+      $('#t-grand').textContent = money(subtotal + prev);
+    }
+    async function saveInvoice() {
+      const code = $('#bill-party').value;
+      if (!code) return toast('Select a party', 'error');
+      if (!state.lines.length) return toast('Add at least one line item', 'error');
+      const btn = $('#save-invoice-btn'); btn.disabled = true; btn.textContent = 'Saving…';
+      try {
+        const inv = await api('/invoices', { method: 'POST', body: {
+          party_code: code, document_type: state.docType,
+          invoice_date: $('#bill-date').value || null,
+          apply_previous_balance: $('#carry-toggle').checked,
+          allow_negative_stock: $('#allow-neg').checked,
+          items: state.lines.map(l => ({ product_id: l.product_id, quantity: l.quantity, batch_number: l.batch_number, expiry_date: l.expiry_date })),
+        }});
+        const logistics = { bilty: $('#log-bilty').value, packs: $('#log-packs').value, shipper: $('#log-shipper').value };
+        renderInvoiceDoc(inv, logistics);
+        toast(`${state.docType} #${inv.sr_no} generated`);
+        state.lines = []; renderLines();
+        $('#log-bilty').value = ''; $('#log-packs').value = ''; $('#log-shipper').value = '';
+      } catch (e) { toast(e.message, 'error'); }
+      finally { btn.disabled = false; btn.innerHTML = 'Save &amp; Generate'; }
+    }
+    function renderInvoiceDoc(inv, logistics) {
+      const party = state.parties.find(p => p.party_code === inv.party_code) || { party_name: inv.party_code, city: '' };
+      const linesHtml = inv.items.map(it => {
+        const prod = state.products.find(p => p.product_id === it.product_id) || {};
+        return `<tr class="border-b border-slate-100">
+          <td class="py-1.5 pr-2">${esc(prod.product_name || ('#' + it.product_id))}<div class="text-[10px] text-slate-400">${it.batch_number ? 'Batch ' + esc(it.batch_number) : ''} ${it.expiry_date ? '· Exp ' + esc(it.expiry_date) : ''}</div></td>
+          <td class="py-1.5 text-right tnum">${fmt(it.quantity)}</td>
+          <td class="py-1.5 text-right tnum">${fmt(it.rate)}</td>
+          <td class="py-1.5 text-right tnum">${fmt(it.net_amount)}</td>
+        </tr>`;
+      }).join('');
+      const logLine = [logistics.bilty && `Bilty ${esc(logistics.bilty)}`, logistics.packs && `${esc(logistics.packs)} packs`, logistics.shipper && `Shipper ${esc(logistics.shipper)}`].filter(Boolean).join('  ·  ');
+      $('#invoice-doc').innerHTML = `
+        <div class="flex items-start justify-between mb-4">
+          <div><div class="text-lg font-bold text-slate-900">${esc(inv.document_type)}</div><div class="text-xs text-slate-400">Serial #${inv.sr_no} · ${esc(inv.invoice_date)}</div></div>
+          <div class="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center"><span class="text-white font-bold text-sm">Rx</span></div>
+        </div>
+        <div class="text-sm mb-3">
+          <div class="font-semibold text-slate-800">${esc(party.party_name)}</div>
+          <div class="text-xs text-slate-400">Code ${esc(inv.party_code)} ${party.city ? '· ' + esc(party.city) : ''}</div>
+        </div>
+        ${logLine ? `<div class="text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-md px-2 py-1 mb-3">${logLine}</div>` : ''}
+        <table class="w-full text-xs mb-3">
+          <thead><tr class="text-[10px] uppercase tracking-wide text-slate-400 border-b border-slate-200"><th class="text-left py-1.5">Item</th><th class="text-right py-1.5">Qty</th><th class="text-right py-1.5">Rate</th><th class="text-right py-1.5">Net</th></tr></thead>
+          <tbody>${linesHtml}</tbody>
+        </table>
+        <div class="text-sm space-y-1 mb-6">
+          <div class="flex justify-between text-slate-500"><span>Subtotal</span><span class="tnum">${money(inv.subtotal)}</span></div>
+          ${inv.apply_previous_balance ? `<div class="flex justify-between text-slate-500"><span>Previous balance</span><span class="tnum">${money(inv.previous_balance)}</span></div>` : ''}
+          <div class="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1"><span>Net Balance</span><span class="tnum">${money(inv.final_net_balance)}</span></div>
+        </div>
+        ${signatureBlock()}
+        <button onclick="window.print()" class="no-print btn-outline w-full justify-center mt-5 gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print document</button>`;
+    }
+    function signatureBlock() {
+      return `<div class="grid grid-cols-2 gap-8 pt-10">
+        <div class="text-center"><div class="sig-line pt-1.5 text-xs font-medium text-slate-500">Authorized Signature</div></div>
+        <div class="text-center"><div class="sig-line pt-1.5 text-xs font-medium text-slate-500">Receiver Signature</div></div>
+      </div>`;
+    }
+
+    // ---- 5. LEDGER ---------------------------------------------------------
+    async function loadLedgerParties() {
+      try {
+        const parties = await api('/parties');
+        state.parties = parties;
+        const cur = $('#ledger-party').value;
+        $('#ledger-party').innerHTML = '<option value="">Choose a party…</option>' +
+          parties.map(p => `<option value="${esc(p.party_code)}" ${p.party_code === cur ? 'selected' : ''}>${esc(p.party_name)} (${esc(p.party_code)})</option>`).join('');
+        if (cur) loadLedger();
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function loadLedger() {
+      const code = $('#ledger-party').value;
+      if (!code) { $('#ledger-doc').innerHTML = `<div class="p-16 text-center text-slate-300"><p class="text-sm font-medium">Select a party to view their financial ledger</p></div>`; return; }
+      try {
+        const led = await api(`/ledger/${encodeURIComponent(code)}`);
+        const party = state.parties.find(p => p.party_code === code) || { party_name: code };
+        const rows = led.entries.map(en => `
+          <tr class="border-b border-slate-100 hover:bg-slate-50">
+            <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap">${esc((en.entry_date || '').slice(0, 10))}</td>
+            <td class="px-4 py-2.5 text-slate-800">${esc(en.description || '')}${en.payment_mode ? ` <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">${esc(en.payment_mode)}</span>` : ''}</td>
+            <td class="px-4 py-2.5 text-right tnum text-slate-400">—</td>
+            <td class="px-4 py-2.5 text-right tnum text-slate-400">—</td>
+            <td class="px-4 py-2.5 text-right tnum ${en.debit ? 'text-slate-800 font-medium' : 'text-slate-300'}">${en.debit ? fmt(en.debit) : '—'}</td>
+            <td class="px-4 py-2.5 text-right tnum ${en.credit ? 'text-emerald-700 font-medium' : 'text-slate-300'}">${en.credit ? fmt(en.credit) : '—'}</td>
+            <td class="px-4 py-2.5 text-right tnum font-semibold text-slate-900">${fmt(en.running_balance)}</td>
+          </tr>`).join('');
+        $('#ledger-doc').innerHTML = `
+          <div class="px-6 pt-6 pb-4 flex items-start justify-between">
+            <div><div class="text-lg font-bold text-slate-900">Customer Ledger</div><div class="text-sm text-slate-500">${esc(party.party_name)} · <span class="font-mono text-xs">${esc(code)}</span></div></div>
+            <div class="text-right"><div class="text-xs uppercase tracking-wide text-slate-400">Closing Balance</div><div class="text-xl font-bold ${led.closing_balance > 0 ? 'text-slate-900' : 'text-emerald-600'} tnum">${money(led.closing_balance)}</div></div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-y border-slate-200 bg-slate-50">
+                <th class="px-4 py-2.5 font-medium">Date</th><th class="px-4 py-2.5 font-medium">Description</th>
+                <th class="px-4 py-2.5 font-medium text-right">Qty</th><th class="px-4 py-2.5 font-medium text-right">Rate</th>
+                <th class="px-4 py-2.5 font-medium text-right">Debit</th><th class="px-4 py-2.5 font-medium text-right">Credit</th>
+                <th class="px-4 py-2.5 font-medium text-right">Balance</th>
+              </tr></thead>
+              <tbody>${rows || emptyRow(7, 'No transactions yet')}</tbody>
+            </table>
+          </div>
+          <div class="px-6 pb-8 pt-4">${signatureBlock()}</div>`;
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    $('#payment-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = $('#ledger-party').value;
+      if (!code) return toast('Select a party first', 'error');
+      const f = new FormData(e.target);
+      try {
+        await api('/payments', { method: 'POST', body: { party_code: code, amount: parseFloat(f.get('amount')), payment_mode: f.get('payment_mode') } });
+        toast('Payment recorded'); e.target.reset(); loadLedger();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    // ---- boot --------------------------------------------------------------
+    async function checkConnection() {
+      try { await api('/api/info'); $('#conn-dot').className = 'w-2 h-2 rounded-full bg-emerald-500'; $('#conn-text').textContent = 'Connected to API'; }
+      catch { $('#conn-dot').className = 'w-2 h-2 rounded-full bg-red-500'; $('#conn-text').textContent = 'API offline'; }
+    }
+    checkConnection();
+    loadDashboard();
+  </script>
+</body>
+</html>

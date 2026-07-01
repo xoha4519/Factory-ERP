@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# SQLite database (created at runtime beside the app; must not be committed)
+*.db
+*.db-wal
+*.db-shm
+
+# PyInstaller build artifacts
+build/
+dist/
+*.spec
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

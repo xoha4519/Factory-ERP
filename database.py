@@ -1,0 +1,267 @@
+"""
+database.py
+===========
+SQLite data layer for the Pharmaceutical Factory ERP & Inventory application.
+
+Responsibilities
+----------------
+1. Resolve a PERSISTENT, portable path for the SQLite file that works both when
+   running from source (development on Arch Linux) and when frozen into a single
+   .exe with PyInstaller (deployment on Windows 10 Pro).
+2. Provide a thin, safe connection helper (foreign keys ON, dict-like rows).
+3. Create the full schema idempotently on startup.
+
+Why standard-library sqlite3 (no ORM)?
+--------------------------------------
+Keeping the dependency footprint minimal makes the eventual PyInstaller bundle
+smaller and far less error-prone, and it keeps every bit of SQL transparent and
+auditable -- which matters for the auto-calculating and ledger-posting logic.
+
+CRITICAL: PyInstaller-safe database location
+--------------------------------------------
+The database file must live NEXT TO the running program and survive restarts
+and being copied to another machine. We therefore anchor it to the executable's
+directory when frozen, and to this source file's directory otherwise. We must
+NOT place it inside PyInstaller's temporary _MEIPASS extraction folder, which is
+deleted when the app exits and would silently destroy all data.
+"""
+
+import os
+import sys
+import sqlite3
+from contextlib import contextmanager
+
+# Database file name. Kept relative so the file stays inside the application
+# folder wherever that folder is moved.
+DB_FILENAME = "factory_erp.db"
+
+
+# ---------------------------------------------------------------------------
+# Path resolution
+# ---------------------------------------------------------------------------
+def get_application_dir() -> str:
+    """
+    Return the directory that should contain the persistent database file.
+
+    * Frozen (PyInstaller one-file/one-folder .exe): the directory that contains
+      the executable, so ``factory_erp.db`` sits beside the .exe and PERSISTS.
+    * Running from source: the directory that contains this file.
+
+    We intentionally do NOT use ``sys._MEIPASS`` (PyInstaller's temp unpack dir),
+    because it is wiped on exit and cannot hold persistent data.
+    """
+    if getattr(sys, "frozen", False):
+        # Running inside a PyInstaller-built executable.
+        return os.path.dirname(sys.executable)
+    # Running from the .py source.
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_db_path() -> str:
+    """Absolute path to the SQLite file, anchored to the application directory."""
+    return os.path.join(get_application_dir(), DB_FILENAME)
+
+
+def resource_path(relative_path: str) -> str:
+    """
+    Absolute path to a BUNDLED, read-only asset (e.g. templates/index.html).
+
+    This is the OPPOSITE of the database path. Bundled assets are packaged INTO
+    the PyInstaller build and unpacked to the temporary ``_MEIPASS`` folder at
+    runtime, so for read-only resources we DO use ``_MEIPASS`` when frozen. The
+    database, by contrast, must live beside the executable to persist.
+    """
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, relative_path)
+
+
+# ---------------------------------------------------------------------------
+# Connection helpers
+# ---------------------------------------------------------------------------
+def get_connection() -> sqlite3.Connection:
+    """
+    Open a new SQLite connection with safe, sensible defaults.
+
+    - ``row_factory = sqlite3.Row`` -> rows behave like dicts: ``row["column"]``.
+    - ``PRAGMA foreign_keys = ON``   -> referential integrity is enforced
+      (SQLite leaves this OFF by default and it must be set per-connection).
+    - ``PRAGMA journal_mode = WAL``  -> more robust writes for a local app.
+    """
+    conn = sqlite3.connect(get_db_path())
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA journal_mode = WAL;")
+    return conn
+
+
+@contextmanager
+def db_cursor(commit: bool = False):
+    """
+    Context manager that yields a cursor.
+
+    Commits on clean exit when ``commit=True``, always rolls back on exception,
+    and always closes the connection. Handy for simple one-shot queries; the
+    invoice workflow manages its own connection to keep everything in one
+    atomic transaction.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        yield cur
+        if commit:
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Schema
+# ---------------------------------------------------------------------------
+# Each statement is idempotent (CREATE TABLE IF NOT EXISTS) so init_db() can run
+# safely on every startup.
+SCHEMA_STATEMENTS = [
+    # -- MASTER DATA: PARTIES ------------------------------------------------
+    # Companies / Suppliers / Recipients. Per the spec, Party Type is limited to
+    # 'Supplier' or 'Recipient' (company customers are Recipients).
+    """
+    CREATE TABLE IF NOT EXISTS parties (
+        party_code  TEXT PRIMARY KEY,                       -- Unique Party Code (user-assigned)
+        party_name  TEXT NOT NULL,
+        address     TEXT,
+        city        TEXT,
+        party_type  TEXT NOT NULL
+                    CHECK (party_type IN ('Supplier', 'Recipient')),
+        created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+    """,
+
+    # -- MASTER DATA: PRODUCTS ----------------------------------------------
+    # 40+ medicines and contract jobs. ``current_stock`` holds Finished Goods on
+    # hand; invoicing deducts from it and the stock-in endpoint adds to it.
+    """
+    CREATE TABLE IF NOT EXISTS products (
+        product_id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_name           TEXT NOT NULL,
+        fixed_net_trade_price  REAL NOT NULL DEFAULT 0,      -- standard rate auto-fetched at billing
+        packing_unit           TEXT,
+        min_stock_alert_level  REAL NOT NULL DEFAULT 0,
+        current_stock          REAL NOT NULL DEFAULT 0,      -- Finished Goods inventory on hand
+        created_at             TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+    """,
+
+    # -- PROCUREMENT INVENTORY (Received / Used / Left) ----------------------
+    # Raw materials & packaging tracked in three distinct buckets. ``quantity_left``
+    # is a STORED generated column, so the database itself always guarantees
+    # Left = Received - Used (no application code can get it wrong).
+    """
+    CREATE TABLE IF NOT EXISTS procurement_inventory (
+        item_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        material_name  TEXT NOT NULL,
+        category       TEXT NOT NULL
+                       CHECK (category IN (
+                           'Raw Material',
+                           'Packaging Material',
+                           'Containers/Primary Packaging'
+                       )),
+        supplier_code  TEXT,                                 -- optional link to a Supplier party
+        unit           TEXT,
+        received       REAL NOT NULL DEFAULT 0,
+        used           REAL NOT NULL DEFAULT 0,
+        quantity_left  REAL GENERATED ALWAYS AS (received - used) STORED,
+        updated_at     TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        FOREIGN KEY (supplier_code) REFERENCES parties(party_code)
+    );
+    """,
+
+    # -- BILLING: INVOICES / ESTIMATES (header) ------------------------------
+    # ``sr_no`` is the auto-incrementing Serial Number (Sr. #). ``invoice_date``
+    # defaults to today. ``subtotal`` = sum of line net amounts (the value of goods
+    # on THIS document). ``final_net_balance`` is the presentation total that
+    # optionally carries the previous balance forward.
+    """
+    CREATE TABLE IF NOT EXISTS invoices (
+        sr_no                   INTEGER PRIMARY KEY AUTOINCREMENT,
+        invoice_date            TEXT NOT NULL DEFAULT (date('now', 'localtime')),
+        document_type           TEXT NOT NULL DEFAULT 'Invoice'
+                                CHECK (document_type IN ('Invoice', 'Estimate')),
+        party_code              TEXT NOT NULL,
+        subtotal                REAL NOT NULL DEFAULT 0,
+        apply_previous_balance  INTEGER NOT NULL DEFAULT 0,  -- boolean 0/1
+        previous_balance        REAL NOT NULL DEFAULT 0,     -- snapshot pulled when toggle is ON
+        final_net_balance       REAL NOT NULL DEFAULT 0,     -- subtotal (+ previous_balance if applied)
+        created_at              TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        FOREIGN KEY (party_code) REFERENCES parties(party_code)
+    );
+    """,
+
+    # -- BILLING: INVOICE LINE ITEMS ----------------------------------------
+    # ``rate`` is snapshotted from products.fixed_net_trade_price at sale time so
+    # historical invoices stay correct even if the product price later changes.
+    """
+    CREATE TABLE IF NOT EXISTS invoice_items (
+        item_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        sr_no         INTEGER NOT NULL,
+        product_id    INTEGER NOT NULL,
+        quantity      REAL NOT NULL,
+        rate          REAL NOT NULL,                         -- fetched from the product's fixed price
+        batch_number  TEXT,
+        expiry_date   TEXT,
+        net_amount    REAL NOT NULL,                         -- quantity * rate
+        FOREIGN KEY (sr_no) REFERENCES invoices(sr_no) ON DELETE CASCADE,
+        FOREIGN KEY (product_id) REFERENCES products(product_id)
+    );
+    """,
+
+    # -- ACCOUNTS RECEIVABLE: CUSTOMER LEDGER --------------------------------
+    # One row per financial event. Debit = money the party owes us (goods billed);
+    # Credit = money received. Running balance is computed as SUM(debit)-SUM(credit)
+    # so it can never drift out of sync with the underlying entries.
+    """
+    CREATE TABLE IF NOT EXISTS customer_ledger (
+        entry_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        party_code    TEXT NOT NULL,
+        entry_date    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        description   TEXT,
+        debit         REAL NOT NULL DEFAULT 0,
+        credit        REAL NOT NULL DEFAULT 0,
+        payment_mode  TEXT CHECK (payment_mode IN ('Cash', 'Bank', 'Cheque')),  -- NULL for debits
+        ref_sr_no     INTEGER,                               -- source invoice, when applicable
+        created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        FOREIGN KEY (party_code) REFERENCES parties(party_code),
+        FOREIGN KEY (ref_sr_no) REFERENCES invoices(sr_no)
+    );
+    """,
+
+    # Helpful indexes for the common lookups (ledger by party, items by invoice).
+    "CREATE INDEX IF NOT EXISTS idx_ledger_party ON customer_ledger(party_code);",
+    "CREATE INDEX IF NOT EXISTS idx_items_sr_no ON invoice_items(sr_no);",
+    "CREATE INDEX IF NOT EXISTS idx_invoices_party ON invoices(party_code);",
+]
+
+
+def init_db() -> str:
+    """
+    Create the database file (if missing) and all tables/indexes.
+
+    Safe to call on every startup. Returns the resolved DB path so callers can
+    log exactly where data is being stored.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        for statement in SCHEMA_STATEMENTS:
+            cur.execute(statement)
+        conn.commit()
+    finally:
+        conn.close()
+    return get_db_path()
+
+
+if __name__ == "__main__":
+    # Allow `python database.py` to (re)initialise the schema during setup.
+    path = init_db()
+    print(f"Database initialised at: {path}")
