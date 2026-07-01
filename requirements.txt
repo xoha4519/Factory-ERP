@@ -2,6 +2,11 @@
 fastapi>=0.110,<1.0
 uvicorn[standard]>=0.29
 pydantic>=2.6,<3.0
+pywebview>=5.0                 # native desktop window (Edge WebView2 backend on Windows 10)
+
+# On Windows, pywebview automatically pulls in its EdgeChromium backend deps
+# (pythonnet / clr-loader). The Microsoft Edge WebView2 Runtime ships with
+# Windows 10/11; if a target PC lacks it, install the tiny "Evergreen" runtime once.
 
 # --- Build-time only (install on the dev machine to produce the .exe) ------
 # Not imported by the app; kept here as a reminder for the Windows packaging step.

@@ -37,7 +37,11 @@ from typing import List, Optional
 from typing import Literal
 
 import os
+import sys
+import time
+import threading
 
+import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -45,7 +49,11 @@ from pydantic import BaseModel, Field
 
 from contextlib import asynccontextmanager
 
-from database import get_connection, init_db, resource_path
+from database import get_connection, init_db, resource_path, close_database
+
+# Local server binding for the desktop container -- loopback only, 100% offline.
+HOST = "127.0.0.1"
+PORT = 8000
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -677,13 +685,108 @@ def api_info():
 
 
 # ===========================================================================
-# Entry point -- launches the local server.
+# DESKTOP CONTAINER  (Layer 1 -- pywebview)
+# ---------------------------------------------------------------------------
+# Run the uvicorn server silently in a daemon thread and present it inside a
+# NATIVE, chrome-less desktop window. pywebview renders the app in the OS-native
+# webview (Edge WebView2 on Windows 10), so there is NO address bar, NO tab
+# strip and NO browser navigation -- the app opens as a clean standalone canvas.
+# ===========================================================================
+
+# One-shot guard so the shutdown sequence runs exactly once, however it's fired.
+_shutdown_once = threading.Event()
+
+
+def _build_server() -> uvicorn.Server:
+    """A uvicorn server bound to loopback, logging quietly (silent boot)."""
+    config = uvicorn.Config(
+        app,
+        host=HOST,
+        port=PORT,
+        log_level="warning",
+        access_log=False,
+    )
+    return uvicorn.Server(config)
+
+
+def _wait_until_ready(server: uvicorn.Server, timeout: float = 20.0) -> bool:
+    """Block until the server has finished startup (or the timeout elapses)."""
+    deadline = time.time() + timeout
+    while not server.started:
+        if time.time() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def _shutdown(server: uvicorn.Server, server_thread: threading.Thread) -> None:
+    """
+    Graceful lifecycle exit -- runs exactly once:
+      1. Ask uvicorn to stop serving (clean ASGI shutdown of the background thread).
+      2. Wait for that thread to unwind; force it as a fallback if it lingers.
+      3. Checkpoint + close SQLite so the .db file can never be left corrupted.
+    """
+    if _shutdown_once.is_set():
+        return
+    _shutdown_once.set()
+
+    server.should_exit = True                 # request a graceful stop
+    server_thread.join(timeout=8)
+    if server_thread.is_alive():              # fallback: force the event loop down
+        server.force_exit = True
+        server_thread.join(timeout=3)
+
+    close_database()                          # flush WAL -> corruption-safe database
+
+
+def launch_desktop() -> None:
+    """Boot the server in the background, then open the native application window."""
+    import webview  # lazy import: desktop-only, keeps `app` importable without a GUI
+
+    server = _build_server()
+    server_thread = threading.Thread(target=server.run, name="uvicorn-server", daemon=True)
+    server_thread.start()
+
+    # Don't show a blank window before the server can answer.
+    if not _wait_until_ready(server):
+        _shutdown(server, server_thread)
+        raise RuntimeError(f"Local server failed to start on http://{HOST}:{PORT}")
+
+    # A single native window. pywebview shows only the OS window frame
+    # (title bar + minimise/maximise/close) -- no browser chrome whatsoever.
+    window = webview.create_window(
+        title="Pharmaceutical Factory ERP",
+        url=f"http://{HOST}:{PORT}",
+        width=1280,
+        height=800,
+        min_size=(1024, 700),
+        resizable=True,
+    )
+
+    # Catch the native 'X': the moment the window closes, tear everything down.
+    window.events.closed += lambda: _shutdown(server, server_thread)
+
+    try:
+        # Blocks on the MAIN thread (required by pywebview) until the window closes.
+        webview.start()
+    finally:
+        # Safety net; idempotent, so it's harmless alongside the 'closed' handler.
+        _shutdown(server, server_thread)
+
+
+# ===========================================================================
+# Entry point
+# ---------------------------------------------------------------------------
+#   Default  ->  launch the native desktop application (pywebview).
+#   Headless ->  `python app.py --server`  (or set ERP_HEADLESS=1) runs the API
+#                only -- handy for development and the Swagger docs at /docs.
+#
+# PyInstaller note: we pass the `app` object (never the "app:app" import string)
+# and never enable reload, so the frozen .exe does not try to re-import itself.
 # ===========================================================================
 if __name__ == "__main__":
-    import uvicorn
-
-    # NOTE for PyInstaller: pass the `app` object directly (NOT the import string
-    # "app:app") and keep reload=False, so the frozen .exe does not try to
-    # re-import itself. The server binds to localhost only (offline desktop use).
-    init_db()
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    if "--server" in sys.argv or os.environ.get("ERP_HEADLESS"):
+        init_db()
+        uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
+    else:
+        launch_desktop()

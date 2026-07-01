@@ -75,6 +75,30 @@ def resource_path(relative_path: str) -> str:
     return os.path.join(base, relative_path)
 
 
+def close_database() -> None:
+    """
+    Flush the write-ahead log into the main database file on application exit.
+
+    Our request handlers each open and close their own short-lived connection,
+    so there is no long-lived handle to close. What DOES matter for corruption
+    safety is the WAL: a ``TRUNCATE`` checkpoint merges any pending writes from
+    ``factory_erp.db-wal`` back into ``factory_erp.db`` and empties the -wal/-shm
+    side files, leaving a single, fully-consistent database file. This is the key
+    safeguard if the PC is later powered off abruptly.
+
+    Written to never raise -- cleanup on shutdown must not crash the app.
+    """
+    try:
+        conn = sqlite3.connect(get_db_path())
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            conn.commit()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        pass
+
+
 # ---------------------------------------------------------------------------
 # Connection helpers
 # ---------------------------------------------------------------------------
