@@ -260,10 +260,28 @@ SCHEMA_STATEMENTS = [
     );
     """,
 
+    # -- PRODUCTION / BILL OF MATERIALS -------------------------------------
+    # Standard per-unit recipe: how much of each procurement material is consumed
+    # to make ONE finished unit of a product. Drives the material-explosion engine.
+    # Deleting a product removes its recipe (CASCADE); materials are protected by FK.
+    """
+    CREATE TABLE IF NOT EXISTS product_compositions (
+        composition_id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        parent_product_id          INTEGER NOT NULL,
+        material_id                INTEGER NOT NULL,
+        required_quantity_per_unit REAL NOT NULL DEFAULT 0,
+        unit_cost                  REAL NOT NULL DEFAULT 0,
+        created_at                 TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        FOREIGN KEY (parent_product_id) REFERENCES products(product_id) ON DELETE CASCADE,
+        FOREIGN KEY (material_id)       REFERENCES procurement_inventory(item_id)
+    );
+    """,
+
     # Helpful indexes for the common lookups (ledger by party, items by invoice).
     "CREATE INDEX IF NOT EXISTS idx_ledger_party ON customer_ledger(party_code);",
     "CREATE INDEX IF NOT EXISTS idx_items_sr_no ON invoice_items(sr_no);",
     "CREATE INDEX IF NOT EXISTS idx_invoices_party ON invoices(party_code);",
+    "CREATE INDEX IF NOT EXISTS idx_comp_parent ON product_compositions(parent_product_id);",
 ]
 
 

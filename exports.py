@@ -11,6 +11,7 @@ factory PC. Layouts intentionally mirror the on-screen documents (A4, dark ink
 on white, Authorized/Receiver signature baselines).
 """
 
+from datetime import date
 from io import BytesIO
 from typing import List
 
@@ -66,8 +67,8 @@ def _brand_header(pdf: FPDF, subtitle: str) -> None:
     pdf.ln(4)
 
 
-def _signatures(pdf: FPDF) -> None:
-    """Authorized / Receiver signature baselines pinned near the page bottom."""
+def _signatures(pdf: FPDF, left: str = "Authorized Signature", right: str = "Receiver Signature") -> None:
+    """Two signature baselines pinned near the page bottom (labels configurable)."""
     # Ensure enough room; otherwise start a fresh page so signatures never clip.
     if pdf.get_y() > (297 - MARGIN - 34):
         pdf.add_page()
@@ -84,9 +85,9 @@ def _signatures(pdf: FPDF) -> None:
     pdf.set_font("Helvetica", "", 9)
     pdf.set_text_color(*MUTED)
     pdf.set_xy(left_x, y + 1.5)
-    pdf.cell(line_w, 5, _s("Authorized Signature"), align="C")
+    pdf.cell(line_w, 5, _s(left), align="C")
     pdf.set_xy(right_x, y + 1.5)
-    pdf.cell(line_w, 5, _s("Receiver Signature"), align="C")
+    pdf.cell(line_w, 5, _s(right), align="C")
 
 
 def _new_pdf() -> FPDF:
@@ -307,4 +308,138 @@ def procurement_xlsx(items: List[dict]) -> bytes:
     for i, w in enumerate([34, 26, 10, 14, 14, 14, 20], start=1):
         ws.column_dimensions[chr(64 + i)].width = w
     ws.freeze_panes = "A5"
+    return _xlsx_bytes(wb)
+
+
+# ---------------------------------------------------------------------------
+# PRODUCTION ORDER & RECIPE MANIFEST  ->  PDF
+# ---------------------------------------------------------------------------
+def production_pdf(plan: dict) -> bytes:
+    pdf = _new_pdf()
+    _brand_header(pdf, "Production Order & Recipe Manifest   .   " + date.today().isoformat())
+
+    widths = [62, 26, 32, 28, 32]  # sum = 180
+    heads = ["Raw Material", "Per Unit", "Total Req.", "Unit Cost", "Subtotal"]
+    aligns = ["L", "R", "R", "R", "R"]
+
+    for line in plan.get("lines", []):
+        # Product sub-header: Name -> Target volume
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.set_text_color(*INK)
+        pdf.set_fill_color(*HEADFILL)
+        pdf.cell(0, 7, _s(f"{line['product_name']}   ->   Target: {_num(line['target_quantity'])} units"),
+                 new_x="LMARGIN", new_y="NEXT", fill=True)
+
+        if not line.get("has_recipe"):
+            pdf.set_font("Helvetica", "I", 9)
+            pdf.set_text_color(*MUTED)
+            pdf.cell(0, 6, _s("No saved recipe for this product."), new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(3)
+            continue
+
+        # Column header
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_text_color(*MUTED)
+        pdf.set_fill_color(248, 250, 252)
+        for w, t, al in zip(widths, heads, aligns):
+            pdf.cell(w, 6, _s(t), align=al, fill=True)
+        pdf.ln(6)
+
+        # Material rows
+        pdf.set_text_color(*INK)
+        pdf.set_font("Helvetica", "", 9)
+        for m in line["materials"]:
+            pdf.cell(widths[0], 6, _s(m["material_name"])[:38], border="B")
+            pdf.cell(widths[1], 6, _num(m["required_quantity_per_unit"]), border="B", align="R")
+            pdf.cell(widths[2], 6, _num(m["total_required"]), border="B", align="R")
+            pdf.cell(widths[3], 6, _num(m["unit_cost"]), border="B", align="R")
+            pdf.cell(widths[4], 6, _num(m["subtotal"]), border="B", align="R")
+            pdf.ln(6)
+
+        # Per-product material cost
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(sum(widths[:4]), 6, _s(f"Material cost -- {line['product_name']}"), align="R")
+        pdf.cell(widths[4], 6, _num(line["product_material_cost"]), align="R")
+        pdf.ln(10)
+
+    # Master total
+    pdf.set_draw_color(*RULE)
+    pdf.line(MARGIN, pdf.get_y(), PAGE_W - MARGIN, pdf.get_y())
+    pdf.ln(3)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.set_text_color(*INK)
+    pdf.cell(USABLE - 45, 9, _s("TOTAL ESTIMATED MATERIAL COST"), align="R")
+    pdf.cell(45, 9, _s(_money(plan.get("grand_total_cost", 0))), align="R")
+    pdf.ln(12)
+
+    _signatures(pdf, "Prepared By", "Approved By")
+    return bytes(pdf.output())
+
+
+# ---------------------------------------------------------------------------
+# PRODUCTION PLAN  ->  Excel  (flat audit sheet + combined-materials sheet)
+# ---------------------------------------------------------------------------
+def production_xlsx(plan: dict) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Production Plan"
+    ws["A1"] = BRAND
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = "Production Order & Recipe Manifest"
+    ws["A3"] = "Date: " + date.today().isoformat()
+
+    hrow = 5
+    _style_header(ws, hrow, ["Product", "Target Qty", "Material", "Category",
+                             "Per-Unit", "Total Required", "Unit Cost", "Subtotal"])
+    r = hrow + 1
+    for line in plan.get("lines", []):
+        if not line.get("has_recipe"):
+            ws.cell(row=r, column=1, value=line["product_name"])
+            ws.cell(row=r, column=2, value=line["target_quantity"])
+            ws.cell(row=r, column=3, value="(no saved recipe)")
+            r += 1
+            continue
+        for m in line["materials"]:
+            ws.cell(row=r, column=1, value=line["product_name"])
+            ws.cell(row=r, column=2, value=line["target_quantity"])
+            ws.cell(row=r, column=3, value=m["material_name"])
+            ws.cell(row=r, column=4, value=m["category"])
+            ws.cell(row=r, column=5, value=m["required_quantity_per_unit"])
+            ws.cell(row=r, column=6, value=m["total_required"])
+            ws.cell(row=r, column=7, value=m["unit_cost"])
+            ws.cell(row=r, column=8, value=m["subtotal"])
+            for col in (5, 6, 7, 8):
+                ws.cell(row=r, column=col).number_format = "#,##0.00"
+            r += 1
+
+    r += 1
+    ws.cell(row=r, column=7, value="GRAND TOTAL").font = Font(bold=True)
+    gt = ws.cell(row=r, column=8, value=float(plan.get("grand_total_cost", 0)))
+    gt.font = Font(bold=True)
+    gt.number_format = "#,##0.00"
+
+    for i, w in enumerate([26, 12, 30, 22, 12, 16, 12, 14], start=1):
+        ws.column_dimensions[chr(64 + i)].width = w
+    ws.freeze_panes = "A6"
+
+    # Combined-across-queue material rollup on a second sheet.
+    if plan.get("combined_materials"):
+        ws2 = wb.create_sheet("Combined Materials")
+        ws2["A1"] = BRAND
+        ws2["A1"].font = Font(bold=True, size=14)
+        ws2["A2"] = "Combined Material Requirements"
+        _style_header(ws2, 4, ["Material", "Category", "Total Required", "Subtotal"])
+        rr = 5
+        for m in plan["combined_materials"]:
+            ws2.cell(row=rr, column=1, value=m["material_name"])
+            ws2.cell(row=rr, column=2, value=m["category"])
+            ws2.cell(row=rr, column=3, value=m["total_required"])
+            ws2.cell(row=rr, column=4, value=m["subtotal"])
+            for col in (3, 4):
+                ws2.cell(row=rr, column=col).number_format = "#,##0.00"
+            rr += 1
+        for i, w in enumerate([30, 22, 16, 14], start=1):
+            ws2.column_dimensions[chr(64 + i)].width = w
+        ws2.freeze_panes = "A5"
+
     return _xlsx_bytes(wb)

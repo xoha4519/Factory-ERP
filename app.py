@@ -766,6 +766,156 @@ def export_procurement_excel(category: Optional[str] = None):
 
 
 # ===========================================================================
+# PRODUCTION PLANNING & BILL OF MATERIALS
+# ---------------------------------------------------------------------------
+# Per-unit recipes (product_compositions) drive a material-explosion engine:
+# a production queue (product + target qty) is expanded into total raw-material
+# requirements and costs. All computation is server-side for integrity.
+# ===========================================================================
+class CompositionComponent(BaseModel):
+    material_id: int
+    required_quantity_per_unit: float = Field(..., ge=0)
+    unit_cost: float = Field(0, ge=0)
+
+
+class CompositionSave(BaseModel):
+    components: List[CompositionComponent]
+
+
+class ProductionQueueItem(BaseModel):
+    product_id: int
+    quantity: float = Field(..., gt=0)
+
+
+class ProductionPlanRequest(BaseModel):
+    queue: List[ProductionQueueItem]
+
+
+def _require_product(cur, product_id: int) -> str:
+    row = cur.execute("SELECT product_name FROM products WHERE product_id = ?", (product_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Product id {product_id} not found.")
+    return row["product_name"]
+
+
+@app.get("/products/{product_id}/composition", tags=["Production"])
+def get_composition(product_id: int):
+    """The saved per-unit recipe for a product (materials joined for display)."""
+    with get_connection() as conn:
+        name = _require_product(conn, product_id)
+        rows = conn.execute(
+            """SELECT c.composition_id, c.material_id, c.required_quantity_per_unit, c.unit_cost,
+                      m.material_name, m.category, m.unit
+                 FROM product_compositions c
+                 JOIN procurement_inventory m ON m.item_id = c.material_id
+                WHERE c.parent_product_id = ?
+                ORDER BY c.composition_id""",
+            (product_id,),
+        ).fetchall()
+    return {"parent_product_id": product_id, "product_name": name, "components": [dict(r) for r in rows]}
+
+
+@app.put("/products/{product_id}/composition", tags=["Production"])
+def save_composition(product_id: int, payload: CompositionSave):
+    """Replace the entire per-unit recipe for a product, atomically."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        _require_product(cur, product_id)
+        # data safety: every referenced material must exist in procurement inventory
+        for comp in payload.components:
+            if cur.execute("SELECT 1 FROM procurement_inventory WHERE item_id = ?", (comp.material_id,)).fetchone() is None:
+                raise HTTPException(status_code=404, detail=f"Material id {comp.material_id} not found in procurement inventory.")
+        cur.execute("DELETE FROM product_compositions WHERE parent_product_id = ?", (product_id,))
+        for comp in payload.components:
+            cur.execute(
+                "INSERT INTO product_compositions (parent_product_id, material_id, required_quantity_per_unit, unit_cost) "
+                "VALUES (?, ?, ?, ?)",
+                (product_id, comp.material_id, comp.required_quantity_per_unit, comp.unit_cost),
+            )
+        conn.commit()
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to save composition: {e}")
+    finally:
+        conn.close()
+    return {"detail": "Composition saved.", "product_id": product_id, "components": len(payload.components)}
+
+
+def _compute_production_plan(queue: List[ProductionQueueItem]) -> dict:
+    """Explode a production queue against saved recipes into material totals + cost."""
+    if not queue:
+        raise HTTPException(status_code=400, detail="The production queue is empty.")
+    lines = []
+    combined = {}
+    grand_total = 0.0
+    with get_connection() as conn:
+        for entry in queue:
+            name = _require_product(conn, entry.product_id)
+            comps = conn.execute(
+                """SELECT c.material_id, c.required_quantity_per_unit, c.unit_cost,
+                          m.material_name, m.category, m.unit
+                     FROM product_compositions c
+                     JOIN procurement_inventory m ON m.item_id = c.material_id
+                    WHERE c.parent_product_id = ?
+                    ORDER BY c.composition_id""",
+                (entry.product_id,),
+            ).fetchall()
+            materials = []
+            product_cost = 0.0
+            for c in comps:
+                total_req = round(entry.quantity * c["required_quantity_per_unit"], 4)
+                subtotal = round(total_req * c["unit_cost"], 2)
+                product_cost += subtotal
+                materials.append({
+                    "material_id": c["material_id"], "material_name": c["material_name"],
+                    "category": c["category"], "unit": c["unit"],
+                    "required_quantity_per_unit": c["required_quantity_per_unit"],
+                    "total_required": total_req, "unit_cost": c["unit_cost"], "subtotal": subtotal,
+                })
+                agg = combined.setdefault(c["material_id"], {
+                    "material_name": c["material_name"], "category": c["category"],
+                    "unit": c["unit"], "total_required": 0.0, "subtotal": 0.0,
+                })
+                agg["total_required"] = round(agg["total_required"] + total_req, 4)
+                agg["subtotal"] = round(agg["subtotal"] + subtotal, 2)
+            product_cost = round(product_cost, 2)
+            grand_total += product_cost
+            lines.append({
+                "product_id": entry.product_id, "product_name": name,
+                "target_quantity": entry.quantity, "materials": materials,
+                "product_material_cost": product_cost, "has_recipe": len(comps) > 0,
+            })
+    return {
+        "lines": lines,
+        "combined_materials": sorted(combined.values(), key=lambda x: x["material_name"]),
+        "grand_total_cost": round(grand_total, 2),
+    }
+
+
+@app.post("/production/plan", tags=["Production"])
+def production_plan(req: ProductionPlanRequest):
+    return _compute_production_plan(req.queue)
+
+
+@app.post("/export/production/pdf", tags=["Production"])
+def export_production_pdf(req: ProductionPlanRequest):
+    plan = _compute_production_plan(req.queue)
+    pdf_bytes = exports.production_pdf(plan)
+    return Response(content=pdf_bytes, media_type="application/pdf", headers=_attach("Production_Manifest.pdf"))
+
+
+@app.post("/export/production/excel", tags=["Production"])
+def export_production_excel(req: ProductionPlanRequest):
+    plan = _compute_production_plan(req.queue)
+    xlsx = exports.production_xlsx(plan)
+    return Response(content=xlsx, media_type=_XLSX_MIME, headers=_attach("Production_Manifest.xlsx"))
+
+
+# ===========================================================================
 # DESKTOP CONTAINER  (Layer 1 -- pywebview)
 # ---------------------------------------------------------------------------
 # Run the uvicorn server silently in a daemon thread and present it inside a

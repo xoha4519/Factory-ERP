@@ -110,6 +110,10 @@
           <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
           Procurement
         </button>
+        <button data-view="production" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
+          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h.01"/><path d="M13 18h.01"/></svg>
+          Production
+        </button>
         <button data-view="billing" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
           <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>
           Billing Engine
@@ -285,6 +289,39 @@
                 </thead>
                 <tbody id="parties-body" class="divide-y divide-slate-100"></tbody>
               </table>
+            </div>
+          </div>
+
+          <!-- Product Composition — Recipe / Bill of Materials -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm mt-6">
+            <div class="px-5 py-4 border-b border-slate-100">
+              <h2 class="font-semibold text-slate-900">Product Composition — Recipe / BOM</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Define the raw materials &amp; packaging consumed to make ONE finished unit. Used by Production Planning.</p>
+            </div>
+            <div class="p-5 space-y-4">
+              <div class="md:w-1/2">
+                <label class="lbl">Finished product</label>
+                <select id="comp-product" class="input w-full" onchange="loadComposition()"><option value="">Select finished product…</option></select>
+              </div>
+              <div class="rounded-lg border border-slate-200">
+                <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wide">Add component</div>
+                <div class="p-4 grid grid-cols-2 md:grid-cols-12 gap-3 items-end">
+                  <div class="md:col-span-6"><label class="lbl">Material / Container</label><select id="comp-material" class="input w-full"><option value="">Select material…</option></select></div>
+                  <div class="md:col-span-3"><label class="lbl">Qty / unit</label><input id="comp-qty" type="number" step="0.0001" min="0" class="input w-full tnum" placeholder="e.g. 0.5"></div>
+                  <div class="md:col-span-3"><label class="lbl">Unit cost</label><input id="comp-cost" type="number" step="0.01" min="0" class="input w-full tnum" placeholder="Rs"></div>
+                  <div class="md:col-span-12"><button type="button" onclick="addCompRow()" class="btn-outline w-full justify-center">+ Add component</button></div>
+                </div>
+              </div>
+              <div class="overflow-x-auto rounded-lg border border-slate-200">
+                <table class="w-full text-sm">
+                  <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-200 bg-slate-50">
+                    <th class="px-4 py-2.5 font-medium">Material</th><th class="px-4 py-2.5 font-medium">Category</th>
+                    <th class="px-4 py-2.5 font-medium text-right">Qty / Unit</th><th class="px-4 py-2.5 font-medium text-right">Unit Cost</th><th class="px-2 py-2.5"></th>
+                  </tr></thead>
+                  <tbody id="comp-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+              <div class="flex justify-end"><button onclick="saveComposition()" class="btn-primary">Save Recipe</button></div>
             </div>
           </div>
         </section>
@@ -496,6 +533,39 @@
           </div>
         </section>
 
+        <!-- ==================== PRODUCTION PLANNING ==================== -->
+        <section id="view-production" class="view">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6 no-print">
+            <div class="px-5 py-4 border-b border-slate-100">
+              <h2 class="font-semibold text-slate-900">Production Queue</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Add finished products with target volumes, then explode the bill of materials.</p>
+            </div>
+            <div class="p-5 space-y-4">
+              <div class="grid grid-cols-2 md:grid-cols-12 gap-3 items-end">
+                <div class="md:col-span-6"><label class="lbl">Product</label><select id="plan-product" class="input w-full"><option value="">Select product…</option></select></div>
+                <div class="md:col-span-3"><label class="lbl">Target quantity</label><input id="plan-qty" type="number" step="1" min="1" class="input w-full tnum" placeholder="e.g. 1000"></div>
+                <div class="md:col-span-3"><button type="button" onclick="addToQueue()" class="btn-outline w-full justify-center">+ Add to Queue</button></div>
+              </div>
+              <div class="overflow-x-auto rounded-lg border border-slate-200">
+                <table class="w-full text-sm">
+                  <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-200 bg-slate-50">
+                    <th class="px-4 py-2.5 font-medium">Product</th><th class="px-4 py-2.5 font-medium text-right">Target Qty</th><th class="px-2 py-2.5"></th>
+                  </tr></thead>
+                  <tbody id="plan-queue-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <button onclick="clearQueue()" class="text-xs text-slate-400 hover:text-slate-600">Clear queue</button>
+                <button onclick="calculatePlan()" class="btn-primary gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="8" x2="16" y1="10" y2="10"/><line x1="8" x2="12" y1="14" y2="14"/></svg>Calculate Required Raw Materials</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="production-doc" class="print-area bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+            <div class="text-center text-slate-300 py-12"><p class="text-sm font-medium">Build a production queue and click "Calculate Required Raw Materials".</p></div>
+          </div>
+        </section>
+
         <!-- ==================== 5. LEDGER ==================== -->
         <section id="view-ledger" class="view">
           <div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6 no-print">
@@ -550,7 +620,8 @@
   <!-- ============================ APP LOGIC ============================ -->
   <script>
     // ---- state cache -------------------------------------------------------
-    const state = { products: [], parties: [], lines: [], docType: 'Invoice', partyBalance: 0, procCat: '', lastInvoiceDoc: null };
+    const state = { products: [], parties: [], lines: [], docType: 'Invoice', partyBalance: 0, procCat: '', lastInvoiceDoc: null,
+                    materials: [], comp: [], planQueue: [], lastPlan: null };
 
     // ---- tiny helpers ------------------------------------------------------
     const $ = (s) => document.querySelector(s);
@@ -592,6 +663,7 @@
       dashboard: ['Dashboard', 'Overview of factory activity'],
       directory: ['Products & Parties', 'Master data directory'],
       procurement: ['Procurement', 'Received · Used · Left tracking'],
+      production: ['Production Planning', 'Bill of materials & batch forecasting'],
       billing: ['Billing Engine', 'Create invoices & delivery challans'],
       ledger: ['Customer Ledger', 'Accounts receivable statements'],
     };
@@ -609,6 +681,7 @@
       dashboard: loadDashboard,
       directory: loadDirectory,
       procurement: loadProcurement,
+      production: loadProduction,
       billing: loadBillingSelects,
       ledger: loadLedgerParties,
     };
@@ -657,8 +730,8 @@
     // ---- 2. DIRECTORY ------------------------------------------------------
     async function loadDirectory() {
       try {
-        const [products, parties] = await Promise.all([api('/products'), api('/parties')]);
-        state.products = products; state.parties = parties;
+        const [products, parties, materials] = await Promise.all([api('/products'), api('/parties'), api('/procurement')]);
+        state.products = products; state.parties = parties; state.materials = materials;
         $('#products-body').innerHTML = products.length ? products.map(p => {
           const low = p.current_stock <= p.min_stock_alert_level;
           return `<tr class="hover:bg-slate-50">
@@ -678,6 +751,7 @@
             <td class="px-5 py-3 text-slate-500">${esc(p.city || '—')}</td>
             <td class="px-5 py-3"><span class="text-xs px-2 py-0.5 rounded-full ${p.party_type === 'Supplier' ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'}">${esc(p.party_type)}</span></td>
           </tr>`).join('') : emptyRow(4, 'No parties — add one above');
+        populateCompositionSelects();
       } catch (e) { toast(e.message, 'error'); }
     }
 
@@ -1023,6 +1097,176 @@
         toast('Payment recorded'); e.target.reset(); loadLedger();
       } catch (err) { toast(err.message, 'error'); }
     });
+
+    // ---- PRODUCT COMPOSITION (Recipe / BOM) --------------------------------
+    function populateCompositionSelects() {
+      $('#comp-product').innerHTML = '<option value="">Select finished product…</option>' +
+        state.products.map(p => `<option value="${p.product_id}">${esc(p.product_name)}</option>`).join('');
+      $('#comp-material').innerHTML = '<option value="">Select material…</option>' +
+        state.materials.map(m => `<option value="${m.item_id}">${esc(m.material_name)} (${esc(m.category)})</option>`).join('');
+      state.comp = [];
+      renderCompRows();
+    }
+    async function loadComposition() {
+      const pid = $('#comp-product').value;
+      state.comp = [];
+      if (pid) {
+        try {
+          const res = await api(`/products/${pid}/composition`);
+          state.comp = res.components.map(c => ({
+            material_id: c.material_id, material_name: c.material_name, category: c.category,
+            required_quantity_per_unit: c.required_quantity_per_unit, unit_cost: c.unit_cost,
+          }));
+        } catch (e) { toast(e.message, 'error'); }
+      }
+      renderCompRows();
+    }
+    function addCompRow() {
+      if (!$('#comp-product').value) return toast('Pick a finished product first', 'error');
+      const m = state.materials.find(x => x.item_id == $('#comp-material').value);
+      if (!m) return toast('Select a material', 'error');
+      const qty = parseFloat($('#comp-qty').value);
+      if (!(qty > 0)) return toast('Enter a per-unit quantity', 'error');
+      const cost = parseFloat($('#comp-cost').value) || 0;
+      state.comp.push({ material_id: m.item_id, material_name: m.material_name, category: m.category, required_quantity_per_unit: qty, unit_cost: cost });
+      $('#comp-material').value = ''; $('#comp-qty').value = ''; $('#comp-cost').value = '';
+      renderCompRows();
+    }
+    function removeCompRow(i) { state.comp.splice(i, 1); renderCompRows(); }
+    function renderCompRows() {
+      $('#comp-body').innerHTML = state.comp.length ? state.comp.map((c, i) => `
+        <tr>
+          <td class="px-4 py-2.5 font-medium text-slate-800">${esc(c.material_name)}</td>
+          <td class="px-4 py-2.5 text-slate-500">${esc(c.category || '')}</td>
+          <td class="px-4 py-2.5 text-right tnum">${fmt(c.required_quantity_per_unit)}</td>
+          <td class="px-4 py-2.5 text-right tnum">${money(c.unit_cost)}</td>
+          <td class="px-2 py-2.5 text-right"><button onclick="removeCompRow(${i})" class="text-slate-300 hover:text-red-500">✕</button></td>
+        </tr>`).join('') : emptyRow(5, 'No components yet — add materials above');
+    }
+    async function saveComposition() {
+      const pid = $('#comp-product').value;
+      if (!pid) return toast('Pick a finished product', 'error');
+      try {
+        await api(`/products/${pid}/composition`, { method: 'PUT', body: {
+          components: state.comp.map(c => ({ material_id: c.material_id, required_quantity_per_unit: c.required_quantity_per_unit, unit_cost: c.unit_cost })),
+        }});
+        toast('Recipe saved');
+      } catch (e) { toast(e.message, 'error'); }
+    }
+
+    // ---- PRODUCTION PLANNING (material explosion) --------------------------
+    const productionEmpty = () => `<div class="text-center text-slate-300 py-12"><p class="text-sm font-medium">Build a production queue and click "Calculate Required Raw Materials".</p></div>`;
+    async function loadProduction() {
+      try {
+        if (!state.products.length) state.products = await api('/products');
+        $('#plan-product').innerHTML = '<option value="">Select product…</option>' +
+          state.products.map(p => `<option value="${p.product_id}">${esc(p.product_name)}</option>`).join('');
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    function addToQueue() {
+      const p = state.products.find(x => x.product_id == $('#plan-product').value);
+      if (!p) return toast('Select a product', 'error');
+      const qty = parseFloat($('#plan-qty').value);
+      if (!(qty > 0)) return toast('Enter a target quantity', 'error');
+      const existing = state.planQueue.find(q => q.product_id == p.product_id);
+      if (existing) existing.quantity += qty;
+      else state.planQueue.push({ product_id: p.product_id, product_name: p.product_name, quantity: qty });
+      $('#plan-product').value = ''; $('#plan-qty').value = '';
+      renderQueue();
+    }
+    function removeQueueItem(i) { state.planQueue.splice(i, 1); renderQueue(); }
+    function clearQueue() { state.planQueue = []; state.lastPlan = null; renderQueue(); $('#production-doc').innerHTML = productionEmpty(); }
+    function renderQueue() {
+      $('#plan-queue-body').innerHTML = state.planQueue.length ? state.planQueue.map((q, i) => `
+        <tr>
+          <td class="px-4 py-2 font-medium text-slate-800">${esc(q.product_name)}</td>
+          <td class="px-4 py-2 text-right tnum">${fmt(q.quantity)}</td>
+          <td class="px-2 py-2 text-right"><button onclick="removeQueueItem(${i})" class="text-slate-300 hover:text-red-500">✕</button></td>
+        </tr>`).join('') : emptyRow(3, 'Queue is empty — add products above');
+    }
+    async function calculatePlan() {
+      if (!state.planQueue.length) return toast('Add at least one product to the queue', 'error');
+      try {
+        const plan = await api('/production/plan', { method: 'POST', body: { queue: state.planQueue.map(q => ({ product_id: q.product_id, quantity: q.quantity })) } });
+        state.lastPlan = plan;
+        renderPlan(plan);
+        toast('Materials calculated');
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    function renderPlan(plan) {
+      const sections = plan.lines.map(line => {
+        const rows = line.has_recipe ? line.materials.map(m => `
+          <tr class="border-b border-slate-100">
+            <td class="px-3 py-2 text-slate-800">${esc(m.material_name)}<div class="text-[10px] text-slate-400">${esc(m.category || '')}</div></td>
+            <td class="px-3 py-2 text-right tnum text-slate-500">${fmt(m.required_quantity_per_unit)}</td>
+            <td class="px-3 py-2 text-right tnum font-medium">${fmt(m.total_required)}</td>
+            <td class="px-3 py-2 text-right tnum text-slate-500">${money(m.unit_cost)}</td>
+            <td class="px-3 py-2 text-right tnum font-medium">${money(m.subtotal)}</td>
+          </tr>`).join('') : `<tr><td colspan="5" class="px-3 py-3 text-center text-amber-600 text-xs">No saved recipe — add one in Products &amp; Parties → Composition.</td></tr>`;
+        return `
+          <div class="mb-5">
+            <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-t-lg px-3 py-2">
+              <div class="font-semibold text-slate-900">${esc(line.product_name)}</div>
+              <div class="text-xs text-slate-500">Target: <span class="font-semibold tnum">${fmt(line.target_quantity)}</span> units</div>
+            </div>
+            <table class="w-full text-sm border border-t-0 border-slate-200">
+              <thead><tr class="text-[10px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                <th class="px-3 py-2 text-left">Raw Material</th><th class="px-3 py-2 text-right">Per Unit</th>
+                <th class="px-3 py-2 text-right">Total Required</th><th class="px-3 py-2 text-right">Unit Cost</th><th class="px-3 py-2 text-right">Subtotal</th>
+              </tr></thead>
+              <tbody>${rows}</tbody>
+              <tfoot><tr class="border-t border-slate-200 bg-slate-50/50"><td colspan="4" class="px-3 py-2 text-right text-xs font-medium text-slate-500">Material cost — ${esc(line.product_name)}</td><td class="px-3 py-2 text-right tnum font-bold">${money(line.product_material_cost)}</td></tr></tfoot>
+            </table>
+          </div>`;
+      }).join('');
+      const combined = (plan.combined_materials && plan.combined_materials.length > 1) ? `
+        <div class="mb-5">
+          <div class="font-semibold text-slate-900 mb-2">Combined Material Requirements</div>
+          <table class="w-full text-sm border border-slate-200">
+            <thead><tr class="text-[10px] uppercase tracking-wide text-slate-400 bg-slate-50 border-b border-slate-100">
+              <th class="px-3 py-2 text-left">Material</th><th class="px-3 py-2 text-right">Total Required</th><th class="px-3 py-2 text-right">Subtotal</th>
+            </tr></thead>
+            <tbody>${plan.combined_materials.map(m => `<tr class="border-b border-slate-100"><td class="px-3 py-2 text-slate-800">${esc(m.material_name)}</td><td class="px-3 py-2 text-right tnum">${fmt(m.total_required)}</td><td class="px-3 py-2 text-right tnum">${money(m.subtotal)}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>` : '';
+      $('#production-doc').innerHTML = `
+        <div class="flex items-start justify-between mb-4">
+          <div>
+            <div class="text-base font-bold text-slate-900 leading-tight">Biosis Laboratories</div>
+            <div class="text-xs text-slate-400">Production Order &amp; Recipe Manifest · ${todayISO()}</div>
+          </div>
+          <div class="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center"><span class="text-white font-bold text-xs tracking-tight">BL</span></div>
+        </div>
+        ${sections}
+        ${combined}
+        <div class="flex justify-end mb-2">
+          <div class="w-80 flex justify-between items-center bg-emerald-50 border border-emerald-100 rounded-lg px-4 py-3">
+            <span class="text-sm font-semibold text-emerald-800">Total Estimated Material Cost</span>
+            <span class="text-lg font-bold text-emerald-700 tnum">${money(plan.grand_total_cost)}</span>
+          </div>
+        </div>
+        <div class="sig-row grid grid-cols-2 gap-8 pt-10">
+          <div class="text-center"><div class="sig-line pt-1.5 text-xs font-medium text-slate-500">Prepared By</div></div>
+          <div class="text-center"><div class="sig-line pt-1.5 text-xs font-medium text-slate-500">Approved By</div></div>
+        </div>
+        <div class="no-print grid grid-cols-3 gap-2 mt-5">
+          <button onclick="window.print()" class="btn-primary w-full justify-center gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print</button>
+          <button onclick="exportProduction('pdf')" class="btn-outline w-full justify-center gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Download PDF</button>
+          <button onclick="exportProduction('excel')" class="btn-outline w-full justify-center gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 13 3 3 3-3"/><path d="M12 16V9"/></svg>Excel</button>
+        </div>`;
+    }
+    async function exportProduction(kind) {
+      if (!state.lastPlan || !state.planQueue.length) return toast('Calculate the plan first', 'error');
+      const ext = kind === 'pdf' ? 'pdf' : 'xlsx';
+      try {
+        const res = await fetch(`/export/production/${kind === 'pdf' ? 'pdf' : 'excel'}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ queue: state.planQueue.map(q => ({ product_id: q.product_id, quantity: q.quantity })) }),
+        });
+        if (!res.ok) throw new Error('Export failed');
+        await saveBlob(`Production_Manifest.${ext}`, await res.blob());
+      } catch (e) { toast(e.message, 'error'); }
+    }
 
     // ---- boot --------------------------------------------------------------
     async function checkConnection() {
