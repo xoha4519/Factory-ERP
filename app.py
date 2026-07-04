@@ -190,6 +190,55 @@ def _require_party(cur, party_code: str) -> None:
         raise HTTPException(status_code=404, detail=f"Party '{party_code}' not found.")
 
 
+# --- Lot/batch + audit helpers (Layer 5) -----------------------------------
+def _uses_batches(cur, product_id: int) -> bool:
+    """True once a product has any lot -> lots become the authoritative stock."""
+    return cur.execute("SELECT 1 FROM product_batches WHERE product_id = ? LIMIT 1", (product_id,)).fetchone() is not None
+
+
+def _sellable_stock(cur, product_id: int) -> float:
+    """Sum of remaining qty over Approved, non-expired lots (what can actually ship)."""
+    row = cur.execute(
+        "SELECT COALESCE(SUM(quantity_remaining), 0) AS s FROM product_batches "
+        "WHERE product_id = ? AND qc_status = 'Approved' "
+        "AND (expiry_date IS NULL OR expiry_date >= date('now', 'localtime'))",
+        (product_id,),
+    ).fetchone()
+    return round(row["s"] or 0.0, 4)
+
+
+def _sync_current_stock(cur, product_id: int) -> None:
+    """Mirror products.current_stock = sellable lot stock (batch-tracked products only)."""
+    if _uses_batches(cur, product_id):
+        cur.execute("UPDATE products SET current_stock = ? WHERE product_id = ?",
+                    (_sellable_stock(cur, product_id), product_id))
+
+
+def _audit(cur, action: str, entity: str = None, entity_id: str = None, detail: str = None) -> None:
+    """Append an audit-trail row (DRAP/GMP audit readiness)."""
+    cur.execute("INSERT INTO audit_log (action, entity, entity_id, detail) VALUES (?, ?, ?, ?)",
+                (action, entity, entity_id, detail))
+
+
+# Live-computed effective stock: for batch-tracked products it is the sellable
+# lot total; otherwise the legacy manual current_stock. Keeps the dashboard and
+# low-stock alerts accurate even as lots expire over time (no write needed).
+_EFFECTIVE_STOCK_SQL = """
+    SELECT p.product_id, p.product_name, p.fixed_net_trade_price, p.packing_unit,
+           p.min_stock_alert_level, p.created_at,
+           CASE WHEN b.has_batch = 1 THEN COALESCE(s.sellable, 0) ELSE p.current_stock END AS current_stock,
+           CASE WHEN b.has_batch = 1 THEN 1 ELSE 0 END AS batch_tracked
+      FROM products p
+      LEFT JOIN (SELECT product_id, 1 AS has_batch FROM product_batches GROUP BY product_id) b
+             ON b.product_id = p.product_id
+      LEFT JOIN (SELECT product_id, SUM(quantity_remaining) AS sellable FROM product_batches
+                  WHERE qc_status = 'Approved'
+                    AND (expiry_date IS NULL OR expiry_date >= date('now', 'localtime'))
+                  GROUP BY product_id) s
+             ON s.product_id = p.product_id
+"""
+
+
 # ===========================================================================
 # 1) MASTER DATA -- PARTIES
 # ===========================================================================
@@ -273,27 +322,39 @@ def create_product(product: ProductIn):
 @app.get("/products", tags=["Products"])
 def list_products():
     with get_connection() as conn:
-        return _rows(conn.execute("SELECT * FROM products ORDER BY product_name"))
+        return _rows(conn.execute(_EFFECTIVE_STOCK_SQL + " ORDER BY p.product_name"))
 
 
 @app.get("/products/low-stock", tags=["Products"])
 def low_stock_alerts():
-    """Products at or below their Min Stock Alert Level."""
+    """Products at or below their Min Stock Alert Level (uses live effective stock)."""
     with get_connection() as conn:
-        return _rows(conn.execute(
-            "SELECT *, (min_stock_alert_level - current_stock) AS shortfall "
-            "FROM products WHERE current_stock <= min_stock_alert_level "
-            "ORDER BY shortfall DESC"
-        ))
+        rows = conn.execute(
+            _EFFECTIVE_STOCK_SQL +
+            " WHERE (CASE WHEN b.has_batch = 1 THEN COALESCE(s.sellable, 0) ELSE p.current_stock END)"
+            " <= p.min_stock_alert_level ORDER BY p.product_name"
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["shortfall"] = round((d["min_stock_alert_level"] or 0) - (d["current_stock"] or 0), 4)
+        out.append(d)
+    return out
 
 
 @app.get("/products/{product_id}", tags=["Products"])
 def get_product(product_id: int):
     with get_connection() as conn:
         row = conn.execute("SELECT * FROM products WHERE product_id = ?", (product_id,)).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Product not found.")
-    return dict(row)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Product not found.")
+        d = dict(row)
+        if _uses_batches(conn, product_id):
+            d["current_stock"] = _sellable_stock(conn, product_id)
+            d["batch_tracked"] = 1
+        else:
+            d["batch_tracked"] = 0
+    return d
 
 
 @app.put("/products/{product_id}", tags=["Products"])
@@ -492,14 +553,9 @@ def create_invoice(payload: InvoiceCreate):
     conn = get_connection()
     try:
         cur = conn.cursor()
-
-        # 1) party must exist
         _require_party(cur, payload.party_code)
-
-        # 2) previous balance snapshot (only if the toggle is on)
         previous_balance = _get_balance(cur, payload.party_code) if payload.apply_previous_balance else 0.0
 
-        # 3) header (Sr. # via AUTOINCREMENT, date defaults to today when omitted)
         cur.execute(
             "INSERT INTO invoices (invoice_date, document_type, party_code, subtotal, "
             "apply_previous_balance, previous_balance, final_net_balance) "
@@ -509,12 +565,10 @@ def create_invoice(payload: InvoiceCreate):
         )
         sr_no = cur.lastrowid
 
-        # 4) line items
         subtotal = 0.0
         for line in payload.items:
             product = cur.execute(
-                "SELECT product_name, fixed_net_trade_price, current_stock "
-                "FROM products WHERE product_id = ?",
+                "SELECT product_name, fixed_net_trade_price, current_stock FROM products WHERE product_id = ?",
                 (line.product_id,),
             ).fetchone()
             if product is None:
@@ -524,42 +578,74 @@ def create_invoice(payload: InvoiceCreate):
             net_amount = round(line.quantity * rate, 2)      # Net Amount = Quantity * Rate
             subtotal += net_amount
 
-            if posts_to_accounts and not payload.allow_negative_stock \
-                    and product["current_stock"] < line.quantity:
-                raise HTTPException(
-                    status_code=400,
-                    detail=(f"Insufficient stock for '{product['product_name']}': "
-                            f"have {product['current_stock']}, need {line.quantity}."),
-                )
+            batch_number = line.batch_number   # legacy/manual defaults
+            expiry_date = line.expiry_date
+
+            if posts_to_accounts:
+                if _uses_batches(cur, line.product_id):
+                    # ---- AUTOMATIC FEFO: oldest unexpired, Approved lots first ----
+                    lots = cur.execute(
+                        "SELECT batch_id, lot_number, expiry_date, quantity_remaining FROM product_batches "
+                        "WHERE product_id = ? AND qc_status = 'Approved' "
+                        "AND (expiry_date IS NULL OR expiry_date >= date('now','localtime')) "
+                        "AND quantity_remaining > 0 "
+                        "ORDER BY CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date, batch_id",
+                        (line.product_id,),
+                    ).fetchall()
+                    available = round(sum(l["quantity_remaining"] for l in lots), 4)
+                    if available < line.quantity and not payload.allow_negative_stock:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=(f"Insufficient sellable stock for '{product['product_name']}': "
+                                    f"Approved & unexpired = {available}, need {line.quantity}. "
+                                    f"Approve or manufacture a batch first."),
+                        )
+                    remaining = line.quantity
+                    used = []
+                    for lot in lots:
+                        if remaining <= 0:
+                            break
+                        take = min(lot["quantity_remaining"], remaining)
+                        cur.execute("UPDATE product_batches SET quantity_remaining = quantity_remaining - ? WHERE batch_id = ?",
+                                    (take, lot["batch_id"]))
+                        cur.execute("INSERT INTO batch_allocations (batch_id, sr_no, product_id, quantity) VALUES (?, ?, ?, ?)",
+                                    (lot["batch_id"], sr_no, line.product_id, round(take, 4)))
+                        used.append(lot)
+                        remaining = round(remaining - take, 4)
+                    if used:  # auto-fill the line's batch #/expiry from the lot(s) drawn
+                        batch_number = ", ".join(dict.fromkeys(l["lot_number"] for l in used))
+                        exps = [l["expiry_date"] for l in used if l["expiry_date"]]
+                        expiry_date = min(exps) if exps else None
+                    _sync_current_stock(cur, line.product_id)
+                else:
+                    # ---- legacy single-number stock (products without lots) ----
+                    if product["current_stock"] < line.quantity and not payload.allow_negative_stock:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=(f"Insufficient stock for '{product['product_name']}': "
+                                    f"have {product['current_stock']}, need {line.quantity}."),
+                        )
+                    cur.execute("UPDATE products SET current_stock = current_stock - ? WHERE product_id = ?",
+                                (line.quantity, line.product_id))
 
             cur.execute(
                 "INSERT INTO invoice_items (sr_no, product_id, quantity, rate, batch_number, expiry_date, net_amount) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (sr_no, line.product_id, line.quantity, rate, line.batch_number, line.expiry_date, net_amount),
+                (sr_no, line.product_id, line.quantity, rate, batch_number, expiry_date, net_amount),
             )
 
-            # Deduct Finished-Goods inventory (Invoices only; Estimates are quotes).
-            if posts_to_accounts:
-                cur.execute(
-                    "UPDATE products SET current_stock = current_stock - ? WHERE product_id = ?",
-                    (line.quantity, line.product_id),
-                )
-
-        # 5) finalise totals
         subtotal = round(subtotal, 2)
         final_net_balance = round(subtotal + previous_balance, 2)
-        cur.execute(
-            "UPDATE invoices SET subtotal = ?, final_net_balance = ? WHERE sr_no = ?",
-            (subtotal, final_net_balance, sr_no),
-        )
+        cur.execute("UPDATE invoices SET subtotal = ?, final_net_balance = ? WHERE sr_no = ?",
+                    (subtotal, final_net_balance, sr_no))
 
-        # 6) post the A/R DEBIT (subtotal only -- previous balance already in ledger)
         if posts_to_accounts:
             cur.execute(
-                "INSERT INTO customer_ledger (party_code, description, debit, credit, ref_sr_no) "
-                "VALUES (?, ?, ?, 0, ?)",
+                "INSERT INTO customer_ledger (party_code, description, debit, credit, ref_sr_no) VALUES (?, ?, ?, 0, ?)",
                 (payload.party_code, f"{payload.document_type} #{sr_no}", subtotal, sr_no),
             )
+        _audit(cur, "INVOICE_CREATE" if posts_to_accounts else "ESTIMATE_CREATE", "invoice", str(sr_no),
+               f"{payload.document_type} #{sr_no} for {payload.party_code}; subtotal Rs {subtotal}")
 
         conn.commit()
         return _load_invoice(cur, sr_no)
@@ -605,16 +691,23 @@ def void_invoice(sr_no: int):
             raise HTTPException(status_code=404, detail="Invoice not found.")
 
         if inv["document_type"] == "Invoice":
-            for it in cur.execute(
-                "SELECT product_id, quantity FROM invoice_items WHERE sr_no = ?", (sr_no,)
-            ).fetchall():
-                cur.execute(
-                    "UPDATE products SET current_stock = current_stock + ? WHERE product_id = ?",
-                    (it["quantity"], it["product_id"]),
-                )
+            # 1) restore lot quantities from recorded FEFO allocations
+            for al in cur.execute("SELECT batch_id, quantity FROM batch_allocations WHERE sr_no = ?", (sr_no,)).fetchall():
+                cur.execute("UPDATE product_batches SET quantity_remaining = quantity_remaining + ? WHERE batch_id = ?",
+                            (al["quantity"], al["batch_id"]))
+            cur.execute("DELETE FROM batch_allocations WHERE sr_no = ?", (sr_no,))
+            # 2) restore legacy stock for products without lots
+            for it in cur.execute("SELECT product_id, quantity FROM invoice_items WHERE sr_no = ?", (sr_no,)).fetchall():
+                if not _uses_batches(cur, it["product_id"]):
+                    cur.execute("UPDATE products SET current_stock = current_stock + ? WHERE product_id = ?",
+                                (it["quantity"], it["product_id"]))
+            # 3) remove the A/R debit, then resync batch-tracked mirrors
             cur.execute("DELETE FROM customer_ledger WHERE ref_sr_no = ?", (sr_no,))
+            for it in cur.execute("SELECT DISTINCT product_id FROM invoice_items WHERE sr_no = ?", (sr_no,)).fetchall():
+                _sync_current_stock(cur, it["product_id"])
 
-        cur.execute("DELETE FROM invoices WHERE sr_no = ?", (sr_no,))  # cascades to invoice_items
+        cur.execute("DELETE FROM invoices WHERE sr_no = ?", (sr_no,))  # cascades invoice_items + allocations
+        _audit(cur, "INVOICE_VOID", "invoice", str(sr_no), "Voided; stock and ledger reversed")
         conn.commit()
         return {"detail": f"Invoice #{sr_no} voided; stock and ledger reversed."}
     except HTTPException:
@@ -640,6 +733,7 @@ def receive_payment(payload: PaymentCreate):
              payload.description or f"Payment received ({payload.payment_mode})",
              payload.amount, payload.payment_mode),
         )
+        _audit(conn, "PAYMENT", "party", payload.party_code, f"{payload.payment_mode} payment Rs {payload.amount}")
         balance = _get_balance(conn, payload.party_code)
     return {"detail": "Payment recorded.", "party_code": payload.party_code, "balance": balance}
 
@@ -913,6 +1007,281 @@ def export_production_excel(req: ProductionPlanRequest):
     plan = _compute_production_plan(req.queue)
     xlsx = exports.production_xlsx(plan)
     return Response(content=xlsx, media_type=_XLSX_MIME, headers=_attach("Production_Manifest.xlsx"))
+
+
+# ===========================================================================
+# LOT / BATCH INVENTORY, QUALITY CONTROL, EXPIRY & AUDIT  (Layer 5)
+# ===========================================================================
+QC_STATES = ("Quarantine", "Approved", "Rejected")
+
+
+class ManufactureRequest(BaseModel):
+    product_id: int
+    quantity: float = Field(..., gt=0)
+    lot_number: Optional[str] = None
+    manufacture_date: Optional[str] = None
+    expiry_date: Optional[str] = None
+    consume_materials: bool = True
+    allow_material_shortfall: bool = False
+
+
+class BatchCreate(BaseModel):
+    lot_number: Optional[str] = None
+    manufacture_date: Optional[str] = None
+    expiry_date: Optional[str] = None
+    quantity: float = Field(..., gt=0)
+    qc_status: Literal["Quarantine", "Approved", "Rejected"] = "Quarantine"
+
+
+class QCUpdate(BaseModel):
+    qc_status: Literal["Quarantine", "Approved", "Rejected"]
+
+
+def _autolot(cur, batch_id: int) -> str:
+    today = cur.execute("SELECT strftime('%Y%m%d','now','localtime') AS d").fetchone()["d"]
+    return f"L{today}-{batch_id}"
+
+
+def _batch_row(cur, batch_id: int) -> dict:
+    b = cur.execute(
+        "SELECT b.*, p.product_name FROM product_batches b JOIN products p ON p.product_id = b.product_id "
+        "WHERE b.batch_id = ?", (batch_id,)
+    ).fetchone()
+    if b is None:
+        raise HTTPException(status_code=404, detail="Batch not found.")
+    return dict(b)
+
+
+@app.post("/production/manufacture", status_code=201, tags=["Batches"])
+def manufacture_batch(req: ManufactureRequest):
+    """
+    Execute a manufacturing batch: (optionally) consume raw materials via the
+    BOM, then create a finished-goods lot. QUARANTINE GUARD: the new lot enters
+    as 'Quarantine' and cannot be sold until an operator approves it.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        pname = _require_product(cur, req.product_id)
+
+        consumed = []
+        if req.consume_materials:
+            comps = cur.execute(
+                "SELECT c.material_id, c.required_quantity_per_unit, m.material_name, m.received, m.used "
+                "FROM product_compositions c JOIN procurement_inventory m ON m.item_id = c.material_id "
+                "WHERE c.parent_product_id = ?", (req.product_id,)
+            ).fetchall()
+            needs, shortfalls = [], []
+            for c in comps:
+                need = round(req.quantity * c["required_quantity_per_unit"], 4)
+                left = round((c["received"] or 0) - (c["used"] or 0), 4)
+                needs.append((c["material_id"], need, c["material_name"]))
+                if need > left:
+                    shortfalls.append(f"{c['material_name']} (need {need}, left {left})")
+            if shortfalls and not req.allow_material_shortfall:
+                raise HTTPException(status_code=400, detail="Insufficient raw materials: " + "; ".join(shortfalls))
+            for mid, need, mname in needs:
+                cur.execute("UPDATE procurement_inventory SET used = used + ?, updated_at = datetime('now','localtime') WHERE item_id = ?",
+                            (need, mid))
+                consumed.append({"material_id": mid, "material_name": mname, "consumed": need})
+
+        cur.execute(
+            "INSERT INTO product_batches (product_id, lot_number, manufacture_date, expiry_date, "
+            "quantity_produced, quantity_remaining, qc_status, source) "
+            "VALUES (?, ?, COALESCE(?, date('now','localtime')), ?, ?, ?, 'Quarantine', 'Production')",
+            (req.product_id, req.lot_number or "", req.manufacture_date, req.expiry_date, req.quantity, req.quantity),
+        )
+        batch_id = cur.lastrowid
+        lot = req.lot_number or _autolot(cur, batch_id)
+        if not req.lot_number:
+            cur.execute("UPDATE product_batches SET lot_number = ? WHERE batch_id = ?", (lot, batch_id))
+
+        _sync_current_stock(cur, req.product_id)  # Quarantine excluded -> stock unchanged (guard)
+        _audit(cur, "BATCH_PRODUCE", "batch", str(batch_id),
+               f"Produced {req.quantity} of {pname} as lot {lot} (Quarantine)")
+        conn.commit()
+        return {"batch_id": batch_id, "product_id": req.product_id, "product_name": pname,
+                "lot_number": lot, "quantity": req.quantity, "qc_status": "Quarantine", "consumed": consumed}
+    except HTTPException:
+        conn.rollback(); raise
+    except Exception as e:
+        conn.rollback(); raise HTTPException(status_code=500, detail=f"Manufacture failed: {e}")
+    finally:
+        conn.close()
+
+
+@app.post("/products/{product_id}/batches", status_code=201, tags=["Batches"])
+def add_batch(product_id: int, req: BatchCreate):
+    """Manually register a lot (e.g. opening/received stock). Defaults to Quarantine."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        pname = _require_product(cur, product_id)
+        cur.execute(
+            "INSERT INTO product_batches (product_id, lot_number, manufacture_date, expiry_date, "
+            "quantity_produced, quantity_remaining, qc_status, source) "
+            "VALUES (?, ?, COALESCE(?, date('now','localtime')), ?, ?, ?, ?, 'Opening')",
+            (product_id, req.lot_number or "", req.manufacture_date, req.expiry_date, req.quantity, req.quantity, req.qc_status),
+        )
+        batch_id = cur.lastrowid
+        lot = req.lot_number or _autolot(cur, batch_id)
+        if not req.lot_number:
+            cur.execute("UPDATE product_batches SET lot_number = ? WHERE batch_id = ?", (lot, batch_id))
+        _sync_current_stock(cur, product_id)
+        _audit(cur, "BATCH_ADD", "batch", str(batch_id), f"Added lot {lot} of {pname} qty {req.quantity} ({req.qc_status})")
+        conn.commit()
+        return _batch_row(cur, batch_id)
+    except HTTPException:
+        conn.rollback(); raise
+    except Exception as e:
+        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to add batch: {e}")
+    finally:
+        conn.close()
+
+
+@app.get("/products/{product_id}/batches", tags=["Batches"])
+def list_product_batches(product_id: int):
+    with get_connection() as conn:
+        _require_product(conn, product_id)
+        return _rows(conn.execute(
+            "SELECT b.*, p.product_name FROM product_batches b JOIN products p ON p.product_id = b.product_id "
+            "WHERE b.product_id = ? ORDER BY CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date, batch_id",
+            (product_id,)))
+
+
+@app.get("/batches", tags=["Batches"])
+def list_batches(qc_status: Optional[str] = None, product_id: Optional[int] = None):
+    q = ("SELECT b.*, p.product_name FROM product_batches b JOIN products p ON p.product_id = b.product_id")
+    where, args = [], []
+    if qc_status:
+        where.append("b.qc_status = ?"); args.append(qc_status)
+    if product_id:
+        where.append("b.product_id = ?"); args.append(product_id)
+    if where:
+        q += " WHERE " + " AND ".join(where)
+    q += " ORDER BY CASE WHEN b.expiry_date IS NULL THEN 1 ELSE 0 END, b.expiry_date, b.batch_id"
+    with get_connection() as conn:
+        return _rows(conn.execute(q, args))
+
+
+@app.patch("/batches/{batch_id}/qc", tags=["Batches"])
+def set_batch_qc(batch_id: int, req: QCUpdate):
+    """Move a lot between Quarantine / Approved / Rejected. Only Approved lots ship."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        b = _batch_row(cur, batch_id)
+        cur.execute("UPDATE product_batches SET qc_status = ? WHERE batch_id = ?", (req.qc_status, batch_id))
+        _sync_current_stock(cur, b["product_id"])
+        _audit(cur, "QC_CHANGE", "batch", str(batch_id),
+               f"Lot {b['lot_number']} ({b['product_name']}): {b['qc_status']} -> {req.qc_status}")
+        conn.commit()
+        return _batch_row(cur, batch_id)
+    except HTTPException:
+        conn.rollback(); raise
+    except Exception as e:
+        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to update QC status: {e}")
+    finally:
+        conn.close()
+
+
+def _batch_trace(cur, batch_id: int) -> dict:
+    d = _batch_row(cur, batch_id)
+    d["allocations"] = [dict(r) for r in cur.execute(
+        "SELECT a.sr_no, a.quantity, a.allocated_at, i.invoice_date, i.party_code, pt.party_name "
+        "FROM batch_allocations a JOIN invoices i ON i.sr_no = a.sr_no "
+        "LEFT JOIN parties pt ON pt.party_code = i.party_code "
+        "WHERE a.batch_id = ? ORDER BY a.sr_no", (batch_id,))]
+    d["quantity_dispatched"] = round(sum(a["quantity"] for a in d["allocations"]), 4)
+    return d
+
+
+@app.get("/batches/{batch_id}/trace", tags=["Batches"])
+def batch_trace(batch_id: int):
+    """Recall trace: this lot's details + every invoice/party that received it."""
+    with get_connection() as conn:
+        return _batch_trace(conn, batch_id)
+
+
+def _expiry_report(cur, days: int):
+    rows = cur.execute(
+        "SELECT b.batch_id, b.lot_number, b.expiry_date, b.quantity_remaining, b.qc_status, p.product_name, "
+        "CAST(julianday(b.expiry_date) - julianday(date('now','localtime')) AS INTEGER) AS days_to_expiry "
+        "FROM product_batches b JOIN products p ON p.product_id = b.product_id "
+        "WHERE b.expiry_date IS NOT NULL AND b.quantity_remaining > 0 AND b.qc_status != 'Rejected' "
+        "AND b.expiry_date <= date('now','localtime', ?) "
+        "ORDER BY b.expiry_date",
+        (f"+{int(days)} day",),
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["status"] = "Expired" if (d["days_to_expiry"] is not None and d["days_to_expiry"] < 0) else "Near-Expiry"
+        out.append(d)
+    return out
+
+
+@app.get("/batches-expiry", tags=["Batches"])
+def expiry_report(days: int = 90):
+    """Near-expiry (within N days) and already-expired lots that still hold stock."""
+    with get_connection() as conn:
+        rows = _expiry_report(conn, days)
+    return {"days": days, "count": len(rows), "rows": rows}
+
+
+@app.get("/audit", tags=["Audit"])
+def audit_log(limit: int = 200):
+    with get_connection() as conn:
+        return _rows(conn.execute("SELECT * FROM audit_log ORDER BY log_id DESC LIMIT ?", (int(limit),)))
+
+
+# ---- Layer 5 exports (audit-ready records) --------------------------------
+@app.get("/export/batches/{batch_id}/trace/pdf", tags=["Batches"])
+def export_batch_trace_pdf(batch_id: int):
+    with get_connection() as conn:
+        data = _batch_trace(conn, batch_id)
+    return Response(content=exports.batch_trace_pdf(data), media_type="application/pdf",
+                    headers=_attach(f"BatchTrace_{data['lot_number']}.pdf"))
+
+
+@app.get("/export/batches/{batch_id}/trace/excel", tags=["Batches"])
+def export_batch_trace_excel(batch_id: int):
+    with get_connection() as conn:
+        data = _batch_trace(conn, batch_id)
+    return Response(content=exports.batch_trace_xlsx(data), media_type=_XLSX_MIME,
+                    headers=_attach(f"BatchTrace_{data['lot_number']}.xlsx"))
+
+
+@app.get("/export/expiry/pdf", tags=["Batches"])
+def export_expiry_pdf(days: int = 90):
+    with get_connection() as conn:
+        rows = _expiry_report(conn, days)
+    return Response(content=exports.expiry_pdf(rows, days), media_type="application/pdf",
+                    headers=_attach("Near_Expiry_Report.pdf"))
+
+
+@app.get("/export/expiry/excel", tags=["Batches"])
+def export_expiry_excel(days: int = 90):
+    with get_connection() as conn:
+        rows = _expiry_report(conn, days)
+    return Response(content=exports.expiry_xlsx(rows, days), media_type=_XLSX_MIME,
+                    headers=_attach("Near_Expiry_Report.xlsx"))
+
+
+@app.get("/export/audit/pdf", tags=["Audit"])
+def export_audit_pdf(limit: int = 500):
+    with get_connection() as conn:
+        rows = _rows(conn.execute("SELECT * FROM audit_log ORDER BY log_id DESC LIMIT ?", (int(limit),)))
+    return Response(content=exports.audit_pdf(rows), media_type="application/pdf",
+                    headers=_attach("Audit_Trail.pdf"))
+
+
+@app.get("/export/audit/excel", tags=["Audit"])
+def export_audit_excel(limit: int = 500):
+    with get_connection() as conn:
+        rows = _rows(conn.execute("SELECT * FROM audit_log ORDER BY log_id DESC LIMIT ?", (int(limit),)))
+    return Response(content=exports.audit_xlsx(rows), media_type=_XLSX_MIME,
+                    headers=_attach("Audit_Trail.xlsx"))
 
 
 # ===========================================================================

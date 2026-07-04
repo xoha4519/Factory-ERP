@@ -277,11 +277,65 @@ SCHEMA_STATEMENTS = [
     );
     """,
 
+    # -- PHARMA LOT / BATCH INVENTORY (Layer 5) -----------------------------
+    # Finished-goods lots. This is the authoritative sellable stock for any
+    # product that has batches. Each lot carries manufacture/expiry dates and a
+    # QC status. New lots default to 'Quarantine' and are NOT sellable until an
+    # operator approves them. FEFO selling consumes the oldest unexpired,
+    # Approved lot first.
+    """
+    CREATE TABLE IF NOT EXISTS product_batches (
+        batch_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id         INTEGER NOT NULL,
+        lot_number         TEXT NOT NULL,
+        manufacture_date   TEXT,
+        expiry_date        TEXT,
+        quantity_produced  REAL NOT NULL DEFAULT 0,
+        quantity_remaining REAL NOT NULL DEFAULT 0,
+        qc_status          TEXT NOT NULL DEFAULT 'Quarantine'
+                           CHECK (qc_status IN ('Quarantine', 'Approved', 'Rejected')),
+        source             TEXT NOT NULL DEFAULT 'Production',  -- Production / Opening / Adjustment
+        created_at         TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE CASCADE
+    );
+    """,
+
+    # Which lot(s) each invoice line drew from (FEFO) -> full lot traceability
+    # and recall support; reversed when an invoice is voided.
+    """
+    CREATE TABLE IF NOT EXISTS batch_allocations (
+        allocation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch_id      INTEGER NOT NULL,
+        sr_no         INTEGER NOT NULL,
+        product_id    INTEGER NOT NULL,
+        quantity      REAL NOT NULL,
+        allocated_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        FOREIGN KEY (batch_id) REFERENCES product_batches(batch_id),
+        FOREIGN KEY (sr_no) REFERENCES invoices(sr_no) ON DELETE CASCADE
+    );
+    """,
+
+    # Immutable audit trail: every consequential action is logged for DRAP/GMP
+    # audit readiness (create/update/delete, produce, QC change, invoice, payment).
+    """
+    CREATE TABLE IF NOT EXISTS audit_log (
+        log_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts        TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        action    TEXT NOT NULL,
+        entity    TEXT,
+        entity_id TEXT,
+        detail    TEXT
+    );
+    """,
+
     # Helpful indexes for the common lookups (ledger by party, items by invoice).
     "CREATE INDEX IF NOT EXISTS idx_ledger_party ON customer_ledger(party_code);",
     "CREATE INDEX IF NOT EXISTS idx_items_sr_no ON invoice_items(sr_no);",
     "CREATE INDEX IF NOT EXISTS idx_invoices_party ON invoices(party_code);",
     "CREATE INDEX IF NOT EXISTS idx_comp_parent ON product_compositions(parent_product_id);",
+    "CREATE INDEX IF NOT EXISTS idx_batch_product ON product_batches(product_id, qc_status, expiry_date);",
+    "CREATE INDEX IF NOT EXISTS idx_alloc_batch ON batch_allocations(batch_id);",
+    "CREATE INDEX IF NOT EXISTS idx_alloc_sr ON batch_allocations(sr_no);",
 ]
 
 

@@ -114,6 +114,10 @@
           <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h.01"/><path d="M13 18h.01"/></svg>
           Production
         </button>
+        <button data-view="batches" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
+          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/><path d="m15 6.5-6 3.5"/></svg>
+          Batches &amp; QC
+        </button>
         <button data-view="billing" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
           <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>
           Billing Engine
@@ -121,6 +125,10 @@
         <button data-view="ledger" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
           <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
           Customer Ledger
+        </button>
+        <button data-view="audit" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
+          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/></svg>
+          Audit Log
         </button>
       </nav>
 
@@ -151,6 +159,7 @@
 
         <!-- ==================== 1. DASHBOARD ==================== -->
         <section id="view-dashboard" class="view active">
+          <div id="dash-expiry-banner" class="mb-4"></div>
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
             <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
               <div class="flex items-center justify-between">
@@ -566,6 +575,63 @@
           </div>
         </section>
 
+        <!-- ==================== BATCHES & QC ==================== -->
+        <section id="view-batches" class="view">
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+            <div class="xl:col-span-1 bg-white rounded-xl border border-slate-200 shadow-sm">
+              <div class="px-5 py-4 border-b border-slate-100">
+                <h2 class="font-semibold text-slate-900">Manufacture Batch</h2>
+                <p class="text-xs text-slate-400 mt-0.5">Consumes raw materials via the BOM. New lots enter Quarantine.</p>
+              </div>
+              <div class="p-5 space-y-4">
+                <div><label class="lbl">Product</label><select id="mf-product" class="input w-full"><option value="">Select product…</option></select></div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="lbl">Quantity</label><input id="mf-qty" type="number" step="1" min="1" class="input w-full tnum" placeholder="e.g. 1000"></div>
+                  <div><label class="lbl">Lot # <span class="text-slate-300">(auto)</span></label><input id="mf-lot" class="input w-full" placeholder="auto"></div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="lbl">Mfg date</label><input id="mf-mfg" type="date" class="input w-full"></div>
+                  <div><label class="lbl">Expiry date</label><input id="mf-exp" type="date" class="input w-full"></div>
+                </div>
+                <label class="inline-flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" id="mf-consume" checked class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"> Consume raw materials via BOM</label>
+                <button onclick="manufactureBatch()" class="btn-primary w-full justify-center">Manufacture → Quarantine</button>
+              </div>
+            </div>
+
+            <div class="xl:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm">
+              <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+                <div><h2 class="font-semibold text-slate-900">Near-Expiry &amp; Expired Stock</h2><p class="text-xs text-slate-400 mt-0.5">Lots still holding stock, within the window.</p></div>
+                <div class="flex items-center gap-2">
+                  <select id="exp-days" class="input text-sm" style="padding:.35rem .6rem" onchange="loadExpiry()"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="180">180 days</option><option value="365">365 days</option></select>
+                  <button onclick="exportExpiry('pdf')" class="btn-outline text-xs" style="padding:.4rem .7rem">PDF</button>
+                  <button onclick="exportExpiry('excel')" class="btn-outline text-xs" style="padding:.4rem .7rem">Excel</button>
+                </div>
+              </div>
+              <div class="overflow-x-auto"><table class="w-full text-sm">
+                <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                  <th class="px-4 py-2.5 font-medium">Product</th><th class="px-4 py-2.5 font-medium">Lot</th><th class="px-4 py-2.5 font-medium">Expiry</th><th class="px-4 py-2.5 font-medium text-right">Days</th><th class="px-4 py-2.5 font-medium text-right">Remaining</th><th class="px-4 py-2.5 font-medium">Status</th>
+                </tr></thead>
+                <tbody id="expiry-body" class="divide-y divide-slate-100"></tbody>
+              </table></div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+              <h2 class="font-semibold text-slate-900">Batch Register</h2>
+              <div id="batch-filter" class="flex items-center gap-1 text-xs"></div>
+            </div>
+            <div class="overflow-x-auto"><table class="w-full text-sm">
+              <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                <th class="px-4 py-3 font-medium">Product</th><th class="px-4 py-3 font-medium">Lot</th><th class="px-4 py-3 font-medium">Mfg</th><th class="px-4 py-3 font-medium">Expiry</th><th class="px-4 py-3 font-medium text-right">Remaining</th><th class="px-4 py-3 font-medium">QC Status</th><th class="px-4 py-3 font-medium text-right">Actions</th>
+              </tr></thead>
+              <tbody id="batches-body" class="divide-y divide-slate-100"></tbody>
+            </table></div>
+          </div>
+
+          <div id="trace-panel" class="mt-6"></div>
+        </section>
+
         <!-- ==================== 5. LEDGER ==================== -->
         <section id="view-ledger" class="view">
           <div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6 no-print">
@@ -597,6 +663,25 @@
           </div>
         </section>
 
+        <!-- ==================== AUDIT LOG ==================== -->
+        <section id="view-audit" class="view">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+              <div><h2 class="font-semibold text-slate-900">Audit Trail</h2><p class="text-xs text-slate-400 mt-0.5">Every key action is logged for DRAP/GMP audit readiness.</p></div>
+              <div class="flex items-center gap-2">
+                <button onclick="exportAudit('pdf')" class="btn-outline text-xs gap-1.5" style="padding:.4rem .7rem"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>PDF</button>
+                <button onclick="exportAudit('excel')" class="btn-outline text-xs gap-1.5" style="padding:.4rem .7rem"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 13 3 3 3-3"/></svg>Excel</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto"><table class="w-full text-sm">
+              <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                <th class="px-4 py-2.5 font-medium">Timestamp</th><th class="px-4 py-2.5 font-medium">Action</th><th class="px-4 py-2.5 font-medium">Entity</th><th class="px-4 py-2.5 font-medium">Detail</th>
+              </tr></thead>
+              <tbody id="audit-body" class="divide-y divide-slate-100"></tbody>
+            </table></div>
+          </div>
+        </section>
+
       </main>
     </div>
   </div>
@@ -621,7 +706,8 @@
   <script>
     // ---- state cache -------------------------------------------------------
     const state = { products: [], parties: [], lines: [], docType: 'Invoice', partyBalance: 0, procCat: '', lastInvoiceDoc: null,
-                    materials: [], comp: [], planQueue: [], lastPlan: null };
+                    materials: [], comp: [], planQueue: [], lastPlan: null,
+                    batches: [], batchFilter: '', expiryDays: 90 };
 
     // ---- tiny helpers ------------------------------------------------------
     const $ = (s) => document.querySelector(s);
@@ -664,8 +750,10 @@
       directory: ['Products & Parties', 'Master data directory'],
       procurement: ['Procurement', 'Received · Used · Left tracking'],
       production: ['Production Planning', 'Bill of materials & batch forecasting'],
+      batches: ['Batches & QC', 'Lot tracking, quality control & expiry'],
       billing: ['Billing Engine', 'Create invoices & delivery challans'],
       ledger: ['Customer Ledger', 'Accounts receivable statements'],
+      audit: ['Audit Log', 'DRAP/GMP audit-ready activity trail'],
     };
     function switchView(name) {
       document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
@@ -682,8 +770,10 @@
       directory: loadDirectory,
       procurement: loadProcurement,
       production: loadProduction,
+      batches: loadBatches,
       billing: loadBillingSelects,
       ledger: loadLedgerParties,
+      audit: loadAudit,
     };
     function refreshCurrent() {
       const active = document.querySelector('.nav-item.active').dataset.view;
@@ -694,9 +784,21 @@
     // ---- 1. DASHBOARD ------------------------------------------------------
     async function loadDashboard() {
       try {
-        const [products, parties, invoices, low] = await Promise.all([
-          api('/products'), api('/parties'), api('/invoices'), api('/products/low-stock')
+        const [products, parties, invoices, low, expiry] = await Promise.all([
+          api('/products'), api('/parties'), api('/invoices'), api('/products/low-stock'),
+          api('/batches-expiry?days=90').catch(() => ({ rows: [] }))
         ]);
+        // expiry alert banner (only when something needs attention)
+        const expRows = expiry.rows || [];
+        const expiredCount = expRows.filter(r => r.status === 'Expired').length;
+        $('#dash-expiry-banner').innerHTML = expRows.length ? `
+          <div class="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+            <div class="flex items-center gap-2 text-sm text-amber-800">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+              <span><b>${expRows.length}</b> lot(s) expiring within 90 days${expiredCount ? ` &middot; <b>${expiredCount}</b> already expired` : ''}.</span>
+            </div>
+            <button onclick="switchView('batches')" class="text-xs font-semibold text-amber-800 hover:text-amber-900 whitespace-nowrap">Review batches →</button>
+          </div>` : '';
         $('#m-products').textContent = products.length;
         $('#m-parties').textContent = parties.length;
         $('#m-lowstock').textContent = low.length;
@@ -1265,6 +1367,156 @@
         });
         if (!res.ok) throw new Error('Export failed');
         await saveBlob(`Production_Manifest.${ext}`, await res.blob());
+      } catch (e) { toast(e.message, 'error'); }
+    }
+
+    // ---- BATCHES & QUALITY CONTROL -----------------------------------------
+    function qcBadge(s) {
+      const m = { Quarantine: 'bg-amber-50 text-amber-700', Approved: 'bg-emerald-50 text-emerald-700', Rejected: 'bg-red-50 text-red-700' };
+      return `<span class="text-xs px-2 py-0.5 rounded-full ${m[s] || 'bg-slate-100 text-slate-600'}">${esc(s)}</span>`;
+    }
+    function qcActions(b) {
+      const btn = (s, label, cls) => b.qc_status === s ? '' :
+        `<button onclick="setQC(${b.batch_id},'${s}')" class="text-[11px] px-2 py-1 rounded-md border ${cls}">${label}</button>`;
+      return btn('Approved', 'Approve', 'border-emerald-200 text-emerald-700 hover:bg-emerald-50')
+           + btn('Quarantine', 'Quarantine', 'border-amber-200 text-amber-700 hover:bg-amber-50')
+           + btn('Rejected', 'Reject', 'border-red-200 text-red-700 hover:bg-red-50');
+    }
+    async function loadBatches() {
+      try {
+        if (!state.products.length) state.products = await api('/products');
+        $('#mf-product').innerHTML = '<option value="">Select product…</option>' +
+          state.products.map(p => `<option value="${p.product_id}">${esc(p.product_name)}</option>`).join('');
+        if (!$('#mf-mfg').value) $('#mf-mfg').value = todayISO();
+        renderBatchFilter();
+        await Promise.all([loadBatchesList(), loadExpiry()]);
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    function renderBatchFilter() {
+      const chips = [['', 'All'], ['Quarantine', 'Quarantine'], ['Approved', 'Approved'], ['Rejected', 'Rejected']];
+      $('#batch-filter').innerHTML = chips.map(([v, l]) =>
+        `<button onclick="setBatchFilter('${v}')" class="px-2.5 py-1 rounded-full border ${state.batchFilter === v ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}">${l}</button>`).join('');
+    }
+    function setBatchFilter(v) { state.batchFilter = v; renderBatchFilter(); loadBatchesList(); }
+    async function loadBatchesList() {
+      const q = state.batchFilter ? `?qc_status=${encodeURIComponent(state.batchFilter)}` : '';
+      state.batches = await api('/batches' + q);
+      renderBatches();
+    }
+    function renderBatches() {
+      const t = todayISO();
+      $('#batches-body').innerHTML = state.batches.length ? state.batches.map(b => {
+        const expired = b.expiry_date && b.expiry_date < t;
+        return `<tr class="hover:bg-slate-50">
+          <td class="px-4 py-3 font-medium text-slate-900">${esc(b.product_name)}</td>
+          <td class="px-4 py-3 font-mono text-xs text-slate-700">${esc(b.lot_number)}</td>
+          <td class="px-4 py-3 text-slate-500">${esc(b.manufacture_date || '—')}</td>
+          <td class="px-4 py-3 ${expired ? 'text-red-600 font-medium' : 'text-slate-500'}">${esc(b.expiry_date || '—')}${expired ? ' <span class="text-[10px] px-1 rounded bg-red-100 text-red-700 align-middle">EXPIRED</span>' : ''}</td>
+          <td class="px-4 py-3 text-right tnum">${fmt(b.quantity_remaining)}</td>
+          <td class="px-4 py-3">${qcBadge(b.qc_status)}</td>
+          <td class="px-4 py-3"><div class="flex items-center justify-end gap-1 flex-wrap">${qcActions(b)}<button onclick="loadTrace(${b.batch_id})" class="text-[11px] px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50">Trace</button></div></td>
+        </tr>`;
+      }).join('') : emptyRow(7, 'No batches yet — manufacture one above');
+    }
+    async function manufactureBatch() {
+      const pid = $('#mf-product').value;
+      if (!pid) return toast('Select a product', 'error');
+      const qty = parseFloat($('#mf-qty').value);
+      if (!(qty > 0)) return toast('Enter a quantity', 'error');
+      try {
+        const res = await api('/production/manufacture', { method: 'POST', body: {
+          product_id: +pid, quantity: qty, lot_number: $('#mf-lot').value || null,
+          manufacture_date: $('#mf-mfg').value || null, expiry_date: $('#mf-exp').value || null,
+          consume_materials: $('#mf-consume').checked,
+        }});
+        toast(`Batch ${res.lot_number} produced → Quarantine`);
+        $('#mf-qty').value = ''; $('#mf-lot').value = ''; $('#mf-exp').value = '';
+        await Promise.all([loadBatchesList(), loadExpiry()]);
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function setQC(id, status) {
+      try {
+        await api(`/batches/${id}/qc`, { method: 'PATCH', body: { qc_status: status } });
+        toast('QC status → ' + status);
+        await Promise.all([loadBatchesList(), loadExpiry()]);
+        if (state.lastTrace === id) loadTrace(id);
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function loadExpiry() {
+      state.expiryDays = parseInt($('#exp-days') ? $('#exp-days').value : 90) || 90;
+      const res = await api(`/batches-expiry?days=${state.expiryDays}`);
+      state.expiryRows = res.rows || [];
+      $('#expiry-body').innerHTML = state.expiryRows.length ? state.expiryRows.map(r => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-2.5 font-medium text-slate-800">${esc(r.product_name)}</td>
+          <td class="px-4 py-2.5 font-mono text-xs text-slate-600">${esc(r.lot_number)}</td>
+          <td class="px-4 py-2.5 text-slate-500">${esc(r.expiry_date)}</td>
+          <td class="px-4 py-2.5 text-right tnum ${r.days_to_expiry < 0 ? 'text-red-600' : 'text-slate-600'}">${r.days_to_expiry}</td>
+          <td class="px-4 py-2.5 text-right tnum">${fmt(r.quantity_remaining)}</td>
+          <td class="px-4 py-2.5"><span class="text-xs px-2 py-0.5 rounded-full ${r.status === 'Expired' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}">${esc(r.status)}</span></td>
+        </tr>`).join('') : emptyRow(6, 'Nothing near expiry in this window ✓');
+    }
+    async function exportExpiry(kind) {
+      const ext = kind === 'pdf' ? 'pdf' : 'xlsx';
+      try {
+        const res = await fetch(`/export/expiry/${kind === 'pdf' ? 'pdf' : 'excel'}?days=${state.expiryDays || 90}`);
+        if (!res.ok) throw new Error('Export failed');
+        await saveBlob(`Near_Expiry_${state.expiryDays || 90}d.${ext}`, await res.blob());
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function loadTrace(id) {
+      try {
+        const t = await api(`/batches/${id}/trace`);
+        state.lastTrace = id;
+        const rows = t.allocations.length ? t.allocations.map(a => `
+          <tr class="border-b border-slate-100"><td class="px-3 py-2 text-slate-500">${esc((a.invoice_date || '').slice(0, 10))}</td><td class="px-3 py-2">#${a.sr_no}</td><td class="px-3 py-2 text-slate-800">${esc(a.party_name || a.party_code || '')}</td><td class="px-3 py-2 text-right tnum">${fmt(a.quantity)}</td></tr>`).join('')
+          : `<tr><td colspan="4" class="px-3 py-3 text-center text-slate-400 text-xs">Not yet dispatched — full quantity still in stock.</td></tr>`;
+        $('#trace-panel').innerHTML = `
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+              <div><h2 class="font-semibold text-slate-900">Lot Trace — <span class="font-mono text-sm">${esc(t.lot_number)}</span></h2>
+                <p class="text-xs text-slate-400 mt-0.5">${esc(t.product_name)} · Exp ${esc(t.expiry_date || '—')} · Remaining ${fmt(t.quantity_remaining)} of ${fmt(t.quantity_produced)} · ${qcBadge(t.qc_status)}</p></div>
+              <div class="flex items-center gap-2">
+                <button onclick="exportTrace(${t.batch_id},'pdf')" class="btn-outline text-xs" style="padding:.4rem .7rem">PDF</button>
+                <button onclick="exportTrace(${t.batch_id},'excel')" class="btn-outline text-xs" style="padding:.4rem .7rem">Excel</button>
+                <button onclick="document.querySelector('#trace-panel').innerHTML=''" class="text-slate-300 hover:text-slate-500 text-lg leading-none px-1">✕</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto"><table class="w-full text-sm">
+              <thead><tr class="text-left text-[10px] uppercase tracking-wide text-slate-400 border-b border-slate-100"><th class="px-3 py-2">Date</th><th class="px-3 py-2">Invoice</th><th class="px-3 py-2">Party</th><th class="px-3 py-2 text-right">Qty Dispatched</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table></div>
+          </div>`;
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function exportTrace(id, kind) {
+      const ext = kind === 'pdf' ? 'pdf' : 'xlsx';
+      try {
+        const res = await fetch(`/export/batches/${id}/trace/${kind === 'pdf' ? 'pdf' : 'excel'}`);
+        if (!res.ok) throw new Error('Export failed');
+        await saveBlob(`BatchTrace_${id}.${ext}`, await res.blob());
+      } catch (e) { toast(e.message, 'error'); }
+    }
+
+    // ---- AUDIT LOG ---------------------------------------------------------
+    async function loadAudit() {
+      try {
+        const rows = await api('/audit?limit=200');
+        $('#audit-body').innerHTML = rows.length ? rows.map(a => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap">${esc(a.ts)}</td>
+            <td class="px-4 py-2.5"><span class="text-xs font-semibold text-slate-700">${esc(a.action)}</span></td>
+            <td class="px-4 py-2.5 text-slate-500">${esc(a.entity || '')}${a.entity_id ? ' #' + esc(a.entity_id) : ''}</td>
+            <td class="px-4 py-2.5 text-slate-600">${esc(a.detail || '')}</td>
+          </tr>`).join('') : emptyRow(4, 'No audit entries yet');
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function exportAudit(kind) {
+      const ext = kind === 'pdf' ? 'pdf' : 'xlsx';
+      try {
+        const res = await fetch(`/export/audit/${kind === 'pdf' ? 'pdf' : 'excel'}`);
+        if (!res.ok) throw new Error('Export failed');
+        await saveBlob(`Audit_Trail.${ext}`, await res.blob());
       } catch (e) { toast(e.message, 'error'); }
     }
 
