@@ -40,11 +40,17 @@ def _s(value) -> str:
     return str("" if value is None else value).encode("latin-1", "replace").decode("latin-1")
 
 
+# Currency: Pakistani Rupee. Text prefix for PDFs, and an Excel number format
+# so spreadsheet money cells render as "Rs. 1,234.00" while staying numeric.
+CURRENCY_PREFIX = "Rs."
+MONEY_FMT = '"Rs." #,##0.00'
+
+
 def _money(n) -> str:
     try:
-        return "Rs " + f"{float(n):,.2f}"
+        return f"{CURRENCY_PREFIX} " + f"{float(n):,.2f}"
     except (TypeError, ValueError):
-        return "Rs 0.00"
+        return f"{CURRENCY_PREFIX} 0.00"
 
 
 def _num(n) -> str:
@@ -268,13 +274,13 @@ def ledger_xlsx(party_code: str, party_name: str, entries: List[dict], closing: 
         ws.cell(row=r, column=4, value=float(en.get("credit") or 0))
         ws.cell(row=r, column=5, value=float(en.get("running_balance") or 0))
         for col in (3, 4, 5):
-            ws.cell(row=r, column=col).number_format = "#,##0.00"
+            ws.cell(row=r, column=col).number_format = MONEY_FMT
         r += 1
 
     ws.cell(row=r + 1, column=2, value="Closing Balance").font = Font(bold=True)
     cb = ws.cell(row=r + 1, column=5, value=float(closing))
     cb.font = Font(bold=True)
-    cb.number_format = "#,##0.00"
+    cb.number_format = MONEY_FMT
 
     for i, w in enumerate([14, 46, 14, 14, 16], start=1):
         ws.column_dimensions[chr(64 + i)].width = w
@@ -408,15 +414,17 @@ def production_xlsx(plan: dict) -> bytes:
             ws.cell(row=r, column=6, value=m["total_required"])
             ws.cell(row=r, column=7, value=m["unit_cost"])
             ws.cell(row=r, column=8, value=m["subtotal"])
-            for col in (5, 6, 7, 8):
+            for col in (5, 6):   # quantities
                 ws.cell(row=r, column=col).number_format = "#,##0.00"
+            for col in (7, 8):   # money (Unit Cost, Subtotal)
+                ws.cell(row=r, column=col).number_format = MONEY_FMT
             r += 1
 
     r += 1
     ws.cell(row=r, column=7, value="GRAND TOTAL").font = Font(bold=True)
     gt = ws.cell(row=r, column=8, value=float(plan.get("grand_total_cost", 0)))
     gt.font = Font(bold=True)
-    gt.number_format = "#,##0.00"
+    gt.number_format = MONEY_FMT
 
     for i, w in enumerate([26, 12, 30, 22, 12, 16, 12, 14], start=1):
         ws.column_dimensions[chr(64 + i)].width = w
@@ -435,8 +443,8 @@ def production_xlsx(plan: dict) -> bytes:
             ws2.cell(row=rr, column=2, value=m["category"])
             ws2.cell(row=rr, column=3, value=m["total_required"])
             ws2.cell(row=rr, column=4, value=m["subtotal"])
-            for col in (3, 4):
-                ws2.cell(row=rr, column=col).number_format = "#,##0.00"
+            ws2.cell(row=rr, column=3).number_format = "#,##0.00"   # Total Required (qty)
+            ws2.cell(row=rr, column=4).number_format = MONEY_FMT     # Subtotal (money)
             rr += 1
         for i, w in enumerate([30, 22, 16, 14], start=1):
             ws2.column_dimensions[chr(64 + i)].width = w

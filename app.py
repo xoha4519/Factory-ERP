@@ -645,7 +645,7 @@ def create_invoice(payload: InvoiceCreate):
                 (payload.party_code, f"{payload.document_type} #{sr_no}", subtotal, sr_no),
             )
         _audit(cur, "INVOICE_CREATE" if posts_to_accounts else "ESTIMATE_CREATE", "invoice", str(sr_no),
-               f"{payload.document_type} #{sr_no} for {payload.party_code}; subtotal Rs {subtotal}")
+               f"{payload.document_type} #{sr_no} for {payload.party_code}; subtotal Rs. {subtotal}")
 
         conn.commit()
         return _load_invoice(cur, sr_no)
@@ -733,7 +733,7 @@ def receive_payment(payload: PaymentCreate):
              payload.description or f"Payment received ({payload.payment_mode})",
              payload.amount, payload.payment_mode),
         )
-        _audit(conn, "PAYMENT", "party", payload.party_code, f"{payload.payment_mode} payment Rs {payload.amount}")
+        _audit(conn, "PAYMENT", "party", payload.party_code, f"{payload.payment_mode} payment Rs. {payload.amount}")
         balance = _get_balance(conn, payload.party_code)
     return {"detail": "Payment recorded.", "party_code": payload.party_code, "balance": balance}
 
