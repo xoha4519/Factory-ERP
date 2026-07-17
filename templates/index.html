@@ -22,7 +22,7 @@
   </script>
 
   <style>
-    :root { --accent: #059669; }
+    :root { --accent: #0d9488; }
     html { -webkit-font-smoothing: antialiased; }
     body { font-family: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif; }
     /* Authorship signature — cursive via a Windows built-in script font (offline). */
@@ -32,10 +32,35 @@
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; border: 2px solid #f8fafc; }
     ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
     /* Active nav pill */
-    .nav-item.active { background: #ecfdf5; color: #047857; }
-    .nav-item.active .nav-ico { color: #059669; }
+    .nav-item.active { background: #f0fdfa; color: #0f766e; }
+    .nav-item.active .nav-ico { color: #0d9488; }
     /* Tabular numerals for money columns */
     .tnum { font-variant-numeric: tabular-nums; }
+    /* Sidebar section labels */
+    .nav-group { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #94a3b8; padding: 14px 12px 4px; font-weight: 600; }
+    /* Application-wide hover tooltip engine (offline, CSS-only) for older-user accessibility */
+    [data-tip] { position: relative; }
+    [data-tip]:hover::after {
+      content: attr(data-tip);
+      position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+      margin-bottom: 6px; white-space: nowrap; z-index: 60;
+      background: #0f172a; color: #fff; font-size: 12px; font-weight: 500;
+      padding: 5px 9px; border-radius: 7px; box-shadow: 0 6px 20px rgba(2,6,23,.25); pointer-events: none;
+    }
+    [data-tip]:hover::before {
+      content: ''; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%) translateY(2px);
+      border: 5px solid transparent; border-top-color: #0f172a; z-index: 60; pointer-events: none;
+    }
+    /* pastel status badges */
+    .badge { display:inline-flex; align-items:center; gap:.28rem; font-size:.7rem; font-weight:600; padding:.15rem .5rem; border-radius:9999px; }
+    .badge-ok { background:#ccfbf1; color:#0f766e; }
+    .badge-warn { background:#fef3c7; color:#b45309; }
+    .badge-bad { background:#fee2e2; color:#b91c1c; }
+    .badge-sup { background:#dbeafe; color:#1d4ed8; }
+    .badge-rec { background:#ccfbf1; color:#0f766e; }
+    /* small icon action button */
+    .act { display:inline-flex; align-items:center; justify-content:center; width:1.9rem; height:1.9rem; border-radius:.5rem; border:1px solid #e2e8f0; }
+    .act:hover { background:#f8fafc; }
     /* Signature baseline */
     .sig-line { border-top: 1.5px solid #334155; }
     /* Views */
@@ -97,40 +122,7 @@
         </div>
       </div>
 
-      <nav class="flex-1 px-3 py-4 space-y-1">
-        <button data-view="dashboard" class="nav-item active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
-          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
-          Dashboard
-        </button>
-        <button data-view="directory" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
-          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          Products &amp; Parties
-        </button>
-        <button data-view="procurement" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
-          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
-          Procurement
-        </button>
-        <button data-view="production" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
-          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h.01"/><path d="M13 18h.01"/></svg>
-          Production
-        </button>
-        <button data-view="batches" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
-          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/><path d="m15 6.5-6 3.5"/></svg>
-          Batches &amp; QC
-        </button>
-        <button data-view="billing" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
-          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>
-          Billing Engine
-        </button>
-        <button data-view="ledger" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
-          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
-          Customer Ledger
-        </button>
-        <button data-view="audit" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition">
-          <svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/></svg>
-          Audit Log
-        </button>
-      </nav>
+      <nav class="flex-1 px-3 py-4 space-y-1"><button data-view="dashboard" data-tip="Home overview & alerts" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Dashboard</button><div class="nav-group">Core Registries</div><button data-view="products" data-tip="Your finished medicines & jobs" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>Product Catalog</button><button data-view="parties" data-tip="Suppliers & recipients" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>Party Directory</button><button data-view="composition" data-tip="Recipe / bill of materials" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 11h.01"/><path d="M11 15h.01"/><path d="M16 16h.01"/><path d="m2 16 20 6-6-20A20 20 0 0 0 2 16"/><path d="M5.71 17.11a17.04 17.04 0 0 1 11.4-11.4"/></svg>Product Composition</button><div class="nav-group">Inventory Control</div><button data-view="procurement" data-tip="Received / Used / Left + categories" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31"/><path d="M14 9.3V2"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/></svg>Raw Materials</button><div class="nav-group">Manufacturing Floor</div><button data-view="production" data-tip="Plan batches & explode materials" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h.01"/><path d="M13 18h.01"/></svg>Production Queue</button><div class="nav-group">Quality Assurance</div><button data-view="batches" data-tip="Manufacture, QC status & expiry" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Batches & QC</button><div class="nav-group">Sales & Billing</div><button data-view="billing" data-tip="Create invoices & challans" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>Invoicing Engine</button><button data-view="ledger" data-tip="Statements, payments & barters" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>Customer Ledger</button><div class="nav-group">Compliance</div><button data-view="audit" data-tip="Every change, audit-ready" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/></svg>Audit Log</button></nav>
 
       <div class="px-4 py-3 border-t border-slate-200">
         <div class="flex items-center gap-2 text-xs text-slate-400">
@@ -163,6 +155,13 @@
 
         <!-- ==================== 1. DASHBOARD ==================== -->
         <section id="view-dashboard" class="view active">
+          <div class="flex items-center gap-4 mb-6">
+            <img id="dash-logo" class="w-16 h-16 rounded-2xl shadow-sm" alt="Biosis Laboratories" />
+            <div>
+              <div class="text-2xl font-bold text-slate-900 tracking-tight leading-tight">Biosis Laboratories</div>
+              <div class="text-sm text-slate-400">Factory, Inventory &amp; Compliance Suite</div>
+            </div>
+          </div>
           <div id="dash-expiry-banner" class="mb-4"></div>
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
             <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
@@ -182,7 +181,7 @@
             <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-medium text-slate-400 uppercase tracking-wide">Outstanding</span>
-                <span class="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></span>
+                <span class="w-8 h-8 rounded-lg bg-teal-50 flex items-center justify-center text-teal-600"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></span>
               </div>
               <div id="m-receivable" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
               <div class="text-xs text-slate-400 mt-1">Total receivable across parties</div>
@@ -202,7 +201,7 @@
             <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm">
               <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                 <h2 class="font-semibold text-slate-900">Recent Billing Activity</h2>
-                <button onclick="switchView('billing')" class="text-xs font-medium text-emerald-600 hover:text-emerald-700">New invoice →</button>
+                <button onclick="switchView('billing')" class="text-xs font-medium text-teal-600 hover:text-teal-700">New invoice →</button>
               </div>
               <div class="overflow-x-auto">
                 <table class="w-full text-sm">
@@ -231,82 +230,85 @@
           </div>
         </section>
 
-        <!-- ==================== 2. DIRECTORY ==================== -->
-        <section id="view-directory" class="view">
-          <!-- Products -->
-          <div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6">
+        <!-- ==================== PRODUCT CATALOG ==================== -->
+        <section id="view-products" class="view">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
             <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <h2 class="font-semibold text-slate-900">Product Catalogue</h2>
-              <div class="relative">
-                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                <input id="prod-search" oninput="filterTable('prod-search','products-body')" placeholder="Search products…" class="pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg w-56 focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 outline-none" />
-              </div>
+              <h2 class="font-semibold text-slate-900">Product Catalog</h2>
+              <div class="relative"><svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="prod-search" oninput="filterTable('prod-search','products-body')" placeholder="Search products…" class="pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg w-56 focus:ring-2 focus:ring-teal-500/25 focus:border-teal-500 outline-none" /></div>
             </div>
-            <!-- add product -->
             <form id="product-form" class="px-5 py-4 border-b border-slate-100 grid grid-cols-2 md:grid-cols-6 gap-3 bg-slate-50/60">
-              <input name="product_name" required placeholder="Product name" class="col-span-2 input" />
-              <input name="packing_unit" placeholder="Packing (e.g. Box/100)" class="input" />
-              <input name="fixed_net_trade_price" type="number" step="0.01" min="0" placeholder="Net price" class="input" />
-              <input name="min_stock_alert_level" type="number" step="1" min="0" placeholder="Min alert" class="input" />
+              <input name="product_name" required placeholder="Product name" class="col-span-2 input" data-tip="The medicine or contract job name" />
+              <input name="packing_unit" list="pack-units" placeholder="Packing (e.g. Box/100)" class="input" data-tip="How it is packed for sale" />
+              <input name="fixed_net_trade_price" type="number" step="0.01" min="0" placeholder="Net price (Rs.)" class="input" data-tip="Standard selling price" />
+              <input name="min_stock_alert_level" type="number" step="1" min="0" placeholder="Min alert" class="input" data-tip="Warn when stock reaches this level" />
               <div class="flex gap-2">
-                <input name="current_stock" type="number" step="1" min="0" placeholder="Opening stock" class="input w-full" />
-                <button class="btn-primary shrink-0">Add</button>
+                <input name="current_stock" type="number" step="1" min="0" placeholder="Opening stock" class="input w-full" data-tip="Starting quantity on hand" />
+                <button class="btn-primary shrink-0" data-tip="Save this product">Add</button>
               </div>
             </form>
             <div class="overflow-x-auto">
               <table class="w-full text-sm">
-                <thead>
-                  <tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
-                    <th class="px-5 py-3 font-medium">ID</th>
-                    <th class="px-5 py-3 font-medium">Name</th>
-                    <th class="px-5 py-3 font-medium">Packing</th>
-                    <th class="px-5 py-3 font-medium text-right">Net Price</th>
-                    <th class="px-5 py-3 font-medium text-right">Min</th>
-                    <th class="px-5 py-3 font-medium text-right">In Stock</th>
-                  </tr>
-                </thead>
+                <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                  <th class="px-5 py-3 font-medium">ID</th><th class="px-5 py-3 font-medium">Name</th>
+                  <th class="px-5 py-3 font-medium">Packing</th><th class="px-5 py-3 font-medium text-right">Net Price</th>
+                  <th class="px-5 py-3 font-medium text-right">Min</th><th class="px-5 py-3 font-medium text-right">In Stock</th>
+                  <th class="px-5 py-3 font-medium text-right no-print">Actions</th>
+                </tr></thead>
                 <tbody id="products-body" class="divide-y divide-slate-100"></tbody>
               </table>
             </div>
           </div>
+        </section>
 
-          <!-- Parties -->
-          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+        <!-- ==================== PARTY DIRECTORY ==================== -->
+        <section id="view-parties" class="view">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6">
             <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
               <h2 class="font-semibold text-slate-900">Party Directory</h2>
-              <div class="relative">
-                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                <input id="party-search" oninput="filterTable('party-search','parties-body')" placeholder="Search parties…" class="pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg w-56 focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 outline-none" />
-              </div>
+              <div class="relative"><svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="party-search" oninput="filterTable('party-search','parties-body')" placeholder="Search parties…" class="pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg w-56 focus:ring-2 focus:ring-teal-500/25 focus:border-teal-500 outline-none" /></div>
             </div>
-            <form id="party-form" class="px-5 py-4 border-b border-slate-100 grid grid-cols-2 md:grid-cols-6 gap-3 bg-slate-50/60">
-              <input name="party_code" required placeholder="Code *" class="input" />
-              <input name="party_name" required placeholder="Party name *" class="col-span-2 input" />
-              <input name="city" placeholder="City" class="input" />
-              <select name="party_type" class="input">
-                <option value="Recipient">Recipient</option>
-                <option value="Supplier">Supplier</option>
-              </select>
-              <button class="btn-primary">Add Party</button>
-              <input name="address" placeholder="Address" class="col-span-2 md:col-span-6 input" />
+            <form id="party-form" class="px-5 py-4 border-b border-slate-100 grid grid-cols-2 md:grid-cols-6 gap-3 bg-slate-50/60 items-center">
+              <input name="party_code" required placeholder="Code *" class="input" data-tip="Short unique code, e.g. ACME" />
+              <input name="party_name" required placeholder="Party name *" class="col-span-2 input" data-tip="Company or person name" />
+              <input name="city" list="pk-cities" placeholder="City" class="input" data-tip="Type to search Pakistani cities" />
+              <div class="flex items-center gap-3 text-xs text-slate-600" data-tip="A party can be both a supplier and a recipient">
+                <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="is_supplier" class="rounded border-slate-300 text-teal-600 focus:ring-teal-500"> Supplier</label>
+                <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="is_recipient" checked class="rounded border-slate-300 text-teal-600 focus:ring-teal-500"> Recipient</label>
+              </div>
+              <button class="btn-primary" data-tip="Save this party">Add Party</button>
+              <input name="address" placeholder="Address" class="col-span-2 md:col-span-6 input" data-tip="Optional street address" />
             </form>
             <div class="overflow-x-auto">
               <table class="w-full text-sm">
-                <thead>
-                  <tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
-                    <th class="px-5 py-3 font-medium">Code</th>
-                    <th class="px-5 py-3 font-medium">Name</th>
-                    <th class="px-5 py-3 font-medium">City</th>
-                    <th class="px-5 py-3 font-medium">Type</th>
-                  </tr>
-                </thead>
+                <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                  <th class="px-5 py-3 font-medium">Code</th><th class="px-5 py-3 font-medium">Name</th>
+                  <th class="px-5 py-3 font-medium">City</th><th class="px-5 py-3 font-medium">Role</th>
+                  <th class="px-5 py-3 font-medium text-right no-print">Actions</th>
+                </tr></thead>
                 <tbody id="parties-body" class="divide-y divide-slate-100"></tbody>
               </table>
             </div>
           </div>
 
-          <!-- Product Composition — Recipe / Bill of Materials -->
-          <div class="bg-white rounded-xl border border-slate-200 shadow-sm mt-6">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+            <div class="px-5 py-4 border-b border-slate-100">
+              <h2 class="font-semibold text-slate-900">Adjust Balance / Barter</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Manually add or subtract a party's balance for non-cash settlements (traded assets, raw materials, alternative deals). Every adjustment is logged with your note.</p>
+            </div>
+            <form id="adjust-form" class="p-5 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              <div class="md:col-span-3"><label class="lbl">Party</label><select id="adj-party" class="input w-full" data-tip="Whose balance to change"><option value="">Select party…</option></select></div>
+              <div class="md:col-span-2"><label class="lbl">Direction</label><select id="adj-dir" class="input w-full" data-tip="Credit lowers what they owe; Debit raises it"><option value="credit">Credit (−)</option><option value="debit">Debit (+)</option></select></div>
+              <div class="md:col-span-2"><label class="lbl">Amount (Rs.)</label><input id="adj-amt" type="number" step="0.01" min="0.01" class="input w-full tnum" data-tip="Amount to adjust"></div>
+              <div class="md:col-span-4"><label class="lbl">Description</label><input id="adj-desc" placeholder="e.g. Bartered 50kg API against dues" class="input w-full" data-tip="Reason — shown on the ledger"></div>
+              <div class="md:col-span-1"><button type="button" onclick="adjustBalance()" class="btn-primary w-full justify-center" data-tip="Post the adjustment">Post</button></div>
+            </form>
+          </div>
+        </section>
+
+        <!-- ==================== PRODUCT COMPOSITION ==================== -->
+        <section id="view-composition" class="view">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
             <div class="px-5 py-4 border-b border-slate-100">
               <h2 class="font-semibold text-slate-900">Product Composition — Recipe / BOM</h2>
               <p class="text-xs text-slate-400 mt-0.5">Define the raw materials &amp; packaging consumed to make ONE finished unit. Used by Production Planning.</p>
@@ -375,7 +377,7 @@
                   <div class="grid grid-cols-2 gap-3">
                     <div>
                       <label class="lbl">Unit</label>
-                      <input name="unit" placeholder="kg / pcs / rolls" class="input w-full" />
+                      <select name="unit" class="input w-full" data-tip="Unit of measure (fixed list)"><option value="">Unit…</option><option value="mg">mg</option><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="L">L</option><option value="Units">Units</option><option value="Tablets">Tablets</option><option value="Capsules">Capsules</option><option value="Vials">Vials</option><option value="Bottles">Bottles</option><option value="Boxes">Boxes</option></select>
                     </div>
                     <div>
                       <label class="lbl">Supplier code <span class="text-slate-300">(optional)</span></label>
@@ -384,7 +386,7 @@
                   </div>
                   <div class="flex items-center justify-between rounded-lg bg-slate-50 border border-slate-200 px-4 py-3">
                     <span class="text-xs text-slate-500">Left is auto-calculated by the backend</span>
-                    <span id="left-preview" class="text-lg font-bold text-emerald-600 tnum">0.00</span>
+                    <span id="left-preview" class="text-lg font-bold text-teal-600 tnum">0.00</span>
                   </div>
                   <button class="btn-primary w-full justify-center">Save Material Entry</button>
                 </form>
@@ -514,7 +516,7 @@
                     <div class="flex items-center gap-3">
                       <label class="relative inline-flex items-center cursor-pointer">
                         <input type="checkbox" id="carry-toggle" class="sr-only peer" onchange="renderTotals()">
-                        <div class="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:bg-emerald-600 transition-colors"></div>
+                        <div class="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:bg-teal-600 transition-colors"></div>
                         <div class="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform peer-checked:translate-x-5"></div>
                       </label>
                       <span class="text-sm font-medium text-slate-700">Carry Forward Outstanding Balance?</span>
@@ -527,7 +529,7 @@
                   </div>
 
                   <div class="flex items-center justify-between gap-3">
-                    <label class="inline-flex items-center gap-2 text-xs text-slate-500"><input type="checkbox" id="allow-neg" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"> Allow overselling (skip stock guard)</label>
+                    <label class="inline-flex items-center gap-2 text-xs text-slate-500"><input type="checkbox" id="allow-neg" class="rounded border-slate-300 text-teal-600 focus:ring-teal-500"> Allow overselling (skip stock guard)</label>
                     <button onclick="saveInvoice()" id="save-invoice-btn" class="btn-primary">Save &amp; Generate</button>
                   </div>
                 </div>
@@ -597,7 +599,7 @@
                   <div><label class="lbl">Mfg date</label><input id="mf-mfg" type="date" class="input w-full"></div>
                   <div><label class="lbl">Expiry date</label><input id="mf-exp" type="date" class="input w-full"></div>
                 </div>
-                <label class="inline-flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" id="mf-consume" checked class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"> Consume raw materials via BOM</label>
+                <label class="inline-flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" id="mf-consume" checked class="rounded border-slate-300 text-teal-600 focus:ring-teal-500"> Consume raw materials via BOM</label>
                 <button onclick="manufactureBatch()" class="btn-primary w-full justify-center">Manufacture → Quarantine</button>
               </div>
             </div>
@@ -677,6 +679,13 @@
                 <button onclick="exportAudit('excel')" class="btn-outline text-xs gap-1.5" style="padding:.4rem .7rem"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 13 3 3 3-3"/></svg>Excel</button>
               </div>
             </div>
+            <div class="px-5 py-3 border-b border-slate-100 flex flex-wrap items-end gap-3 bg-slate-50/60 no-print">
+              <div><label class="lbl">From</label><input id="aud-from" type="date" class="input" onchange="renderAuditRows()" data-tip="On/after this date"></div>
+              <div><label class="lbl">To</label><input id="aud-to" type="date" class="input" onchange="renderAuditRows()" data-tip="On/before this date"></div>
+              <div><label class="lbl">Month</label><input id="aud-month" type="month" class="input" onchange="renderAuditRows()" data-tip="A single month"></div>
+              <div><label class="lbl">Operation</label><select id="aud-type" class="input" onchange="renderAuditRows()" data-tip="Filter by operation type"><option value="">All operations</option><option value="CREATE">Creations</option><option value="EDIT">Edits</option><option value="DELETE">Deletions</option><option value="INVOICE">Invoices</option><option value="PAYMENT">Payments</option><option value="QC">QC changes</option><option value="BATCH">Batches</option></select></div>
+              <button onclick="clearAuditFilters()" class="text-xs text-slate-400 hover:text-slate-600 ml-auto" data-tip="Clear filters">Clear</button>
+            </div>
             <div class="overflow-x-auto"><table class="w-full text-sm">
               <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
                 <th class="px-4 py-2.5 font-medium">Timestamp</th><th class="px-4 py-2.5 font-medium">Action</th><th class="px-4 py-2.5 font-medium">Entity</th><th class="px-4 py-2.5 font-medium">Detail</th>
@@ -707,20 +716,42 @@
     </div>
   </div>
 
+  <datalist id="pk-cities"><option value="Karachi"><option value="Lahore"><option value="Faisalabad"><option value="Rawalpindi"><option value="Gujranwala"><option value="Peshawar"><option value="Multan"><option value="Islamabad"><option value="Hyderabad"><option value="Quetta"><option value="Bahawalpur"><option value="Sargodha"><option value="Sialkot"><option value="Sukkur"><option value="Larkana"><option value="Sheikhupura"><option value="Rahim Yar Khan"><option value="Jhang"><option value="Dera Ghazi Khan"><option value="Gujrat"><option value="Sahiwal"><option value="Wah Cantonment"><option value="Mardan"><option value="Kasur"><option value="Okara"><option value="Mingora"><option value="Nawabshah"><option value="Chiniot"><option value="Kotri"><option value="Kamoke"><option value="Hafizabad"><option value="Sadiqabad"><option value="Mirpur Khas"><option value="Burewala"><option value="Kohat"><option value="Khanewal"><option value="Dadu"><option value="Gojra"><option value="Mandi Bahauddin"><option value="Abbottabad"><option value="Muzaffarabad"><option value="Mirpur (AJK)"><option value="Bhakkar"><option value="Jacobabad"><option value="Jhelum"><option value="Khairpur"><option value="Chishtian"><option value="Daska"><option value="Attock"><option value="Vehari"></datalist>
+  <datalist id="pack-units"><option value="mg"><option value="g"><option value="kg"><option value="ml"><option value="L"><option value="Units"><option value="Tablets"><option value="Capsules"><option value="Vials"><option value="Bottles"><option value="Boxes"></datalist>
+  <datalist id="cat-list"><option value="Raw Material"><option value="Packaging Material"><option value="Containers/Primary Packaging"></datalist>
+
+  <!-- Edit modal -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4" onclick="if(event.target===this)closeEdit()">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6 relative">
+      <button onclick="closeEdit()" class="absolute top-3 right-3 text-slate-300 hover:text-slate-500 text-xl leading-none">&times;</button>
+      <div id="edit-title" class="text-base font-bold text-slate-900 mb-4">Edit</div>
+      <div id="edit-body" class="space-y-1"></div>
+      <div class="flex justify-end gap-2 mt-5"><button onclick="closeEdit()" class="btn-outline">Cancel</button><button onclick="saveEdit()" class="btn-primary">Save changes</button></div>
+    </div>
+  </div>
+
+  <!-- Trace modal -->
+  <div id="trace-modal" class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4" onclick="if(event.target===this)closeTrace()">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 relative">
+      <button onclick="closeTrace()" class="absolute top-3 right-3 text-slate-300 hover:text-slate-500 text-xl leading-none">&times;</button>
+      <div id="trace-body"></div>
+    </div>
+  </div>
+
   <!-- Toasts -->
   <div id="toasts" class="fixed top-5 right-5 z-50 space-y-2 w-80"></div>
 
   <!-- Shared component classes via Tailwind @apply-like utility (defined inline) -->
   <style>
     .input { border: 1px solid #cbd5e1; border-radius: 0.5rem; padding: 0.5rem 0.75rem; font-size: 0.875rem; color: #1e293b; background: #fff; outline: none; transition: box-shadow .15s, border-color .15s; }
-    .input:focus { border-color: #059669; box-shadow: 0 0 0 3px rgba(5,150,105,.18); }
+    .input:focus { border-color: #0d9488; box-shadow: 0 0 0 3px rgba(5,150,105,.18); }
     .lbl { display:block; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #94a3b8; margin-bottom: 0.35rem; }
-    .btn-primary { display:inline-flex; align-items:center; gap:.4rem; background:#059669; color:#fff; font-size:.875rem; font-weight:500; padding:.5rem 1rem; border-radius:.5rem; transition:background .15s; }
-    .btn-primary:hover { background:#047857; }
+    .btn-primary { display:inline-flex; align-items:center; gap:.4rem; background:#0d9488; color:#fff; font-size:.875rem; font-weight:500; padding:.5rem 1rem; border-radius:.5rem; transition:background .15s; }
+    .btn-primary:hover { background:#0f766e; }
     .btn-outline { display:inline-flex; align-items:center; gap:.4rem; border:1px solid #cbd5e1; color:#334155; font-size:.875rem; font-weight:500; padding:.5rem 1rem; border-radius:.5rem; background:#fff; transition:background .15s; }
     .btn-outline:hover { background:#f8fafc; }
     .cat-pill { display:block; text-align:center; font-size:.8rem; font-weight:500; color:#475569; border:1px solid #e2e8f0; border-radius:.5rem; padding:.55rem .5rem; cursor:pointer; transition:all .15s; }
-    .peer:checked + .cat-pill { border-color:#059669; background:#ecfdf5; color:#047857; box-shadow: 0 0 0 1px #059669 inset; }
+    .peer:checked + .cat-pill { border-color:#0d9488; background:#f0fdfa; color:#0f766e; box-shadow: 0 0 0 1px #0d9488 inset; }
   </style>
 
   <!-- ============================ APP LOGIC ============================ -->
@@ -749,7 +780,7 @@
     }
 
     function toast(msg, type = 'success') {
-      const colors = { success: 'border-emerald-500 text-emerald-800 bg-emerald-50', error: 'border-red-500 text-red-800 bg-red-50', info: 'border-slate-400 text-slate-700 bg-white' };
+      const colors = { success: 'border-teal-500 text-teal-800 bg-teal-50', error: 'border-red-500 text-red-800 bg-red-50', info: 'border-slate-400 text-slate-700 bg-white' };
       const el = document.createElement('div');
       el.className = `border-l-4 ${colors[type]} shadow-lg rounded-lg px-4 py-3 text-sm font-medium flex items-start gap-2 animate-pulse-none`;
       el.style.animation = 'fade .2s ease';
@@ -768,12 +799,14 @@
     // ---- navigation --------------------------------------------------------
     const TITLES = {
       dashboard: ['Dashboard', 'Overview of factory activity'],
-      directory: ['Products & Parties', 'Master data directory'],
-      procurement: ['Procurement', 'Received · Used · Left tracking'],
+      products: ['Product Catalog', 'Finished medicines & contract jobs'],
+      parties: ['Party Directory', 'Suppliers & recipients'],
+      composition: ['Product Composition', 'Recipe / bill of materials'],
+      procurement: ['Raw Materials', 'Received · Used · Left + categories'],
       production: ['Production Planning', 'Bill of materials & batch forecasting'],
-      batches: ['Batches & QC', 'Lot tracking, quality control & expiry'],
-      billing: ['Billing Engine', 'Create invoices & delivery challans'],
-      ledger: ['Customer Ledger', 'Accounts receivable statements'],
+      batches: ['Batches & QC', 'Manufacture, quality control & expiry'],
+      billing: ['Invoicing Engine', 'Create invoices & delivery challans'],
+      ledger: ['Customer Ledger', 'Statements, payments & barters'],
       audit: ['Audit Log', 'DRAP/GMP audit-ready activity trail'],
     };
     function switchView(name) {
@@ -788,7 +821,9 @@
 
     const loaders = {
       dashboard: loadDashboard,
-      directory: loadDirectory,
+      products: loadDirectory,
+      parties: loadDirectory,
+      composition: loadDirectory,
       procurement: loadProcurement,
       production: loadProduction,
       batches: loadBatches,
@@ -836,7 +871,7 @@
             <td class="px-5 py-3 font-medium text-slate-900">#${inv.sr_no}</td>
             <td class="px-5 py-3 text-slate-500">${esc(inv.invoice_date)}</td>
             <td class="px-5 py-3">${esc(pmap[inv.party_code] || inv.party_code)}</td>
-            <td class="px-5 py-3"><span class="text-xs px-2 py-0.5 rounded-full ${inv.document_type === 'Invoice' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${esc(inv.document_type)}</span></td>
+            <td class="px-5 py-3"><span class="text-xs px-2 py-0.5 rounded-full ${inv.document_type === 'Invoice' ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-500'}">${esc(inv.document_type)}</span></td>
             <td class="px-5 py-3 text-right tnum font-medium">${money(inv.final_net_balance)}</td>
           </tr>`).join('');
         $('#dash-invoices').innerHTML = rows || emptyRow(5, 'No documents yet');
@@ -872,7 +907,7 @@
             <td class="px-5 py-3 font-mono text-xs font-semibold text-slate-700">${esc(p.party_code)}</td>
             <td class="px-5 py-3 font-medium text-slate-900">${esc(p.party_name)}</td>
             <td class="px-5 py-3 text-slate-500">${esc(p.city || '—')}</td>
-            <td class="px-5 py-3"><span class="text-xs px-2 py-0.5 rounded-full ${p.party_type === 'Supplier' ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'}">${esc(p.party_type)}</span></td>
+            <td class="px-5 py-3"><span class="text-xs px-2 py-0.5 rounded-full ${p.party_type === 'Supplier' ? 'bg-blue-50 text-blue-700' : 'bg-teal-50 text-teal-700'}">${esc(p.party_type)}</span></td>
           </tr>`).join('') : emptyRow(4, 'No parties — add one above');
         populateCompositionSelects();
       } catch (e) { toast(e.message, 'error'); }
@@ -900,7 +935,7 @@
         await api('/parties', { method: 'POST', body: {
           party_code: f.get('party_code'), party_name: f.get('party_name'),
           city: f.get('city') || null, address: f.get('address') || null,
-          party_type: f.get('party_type'),
+          is_supplier: f.get('is_supplier') === 'on', is_recipient: f.get('is_recipient') === 'on',
         }});
         toast('Party added'); e.target.reset(); loadDirectory();
       } catch (err) { toast(err.message, 'error'); }
@@ -911,7 +946,7 @@
     function renderCatFilter() {
       const chips = [['', 'All'], ...CATS.map(c => [c, c])];
       $('#cat-filter').innerHTML = chips.map(([v, label]) => `
-        <button onclick="state.procCat='${v.replace(/'/g, "")}';loadProcurement()" class="px-2.5 py-1 rounded-full border ${state.procCat === v ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}">${label}</button>`).join('');
+        <button onclick="state.procCat='${v.replace(/'/g, "")}';loadProcurement()" class="px-2.5 py-1 rounded-full border ${state.procCat === v ? 'border-teal-500 bg-teal-50 text-teal-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}">${label}</button>`).join('');
     }
     async function loadProcurement() {
       renderCatFilter();
@@ -924,7 +959,7 @@
             <td class="px-4 py-3"><span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${esc(it.category)}</span></td>
             <td class="px-4 py-3 text-right tnum text-slate-600">${fmt(it.received)}</td>
             <td class="px-4 py-3 text-right tnum text-slate-600">${fmt(it.used)}</td>
-            <td class="px-4 py-3 text-right tnum font-bold ${it.quantity_left <= 0 ? 'text-red-600' : 'text-emerald-600'}">${fmt(it.quantity_left)}</td>
+            <td class="px-4 py-3 text-right tnum font-bold ${it.quantity_left <= 0 ? 'text-red-600' : 'text-teal-600'}">${fmt(it.quantity_left)}</td>
             <td class="px-4 py-3 text-right no-print whitespace-nowrap">
               <button onclick="moveStock(${it.item_id},'receive')" class="text-xs px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50">+ Receive</button>
               <button onclick="moveStock(${it.item_id},'use')" class="text-xs px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50">− Use</button>
@@ -1063,7 +1098,7 @@
             <div class="text-base font-bold text-slate-900 leading-tight">Biosis Laboratories</div>
             <div class="text-xs text-slate-400">${esc(inv.document_type)} · Serial #${inv.sr_no} · ${esc(inv.invoice_date)}</div>
           </div>
-          <div class="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center"><span class="text-white font-bold text-xs tracking-tight">BL</span></div>
+          <div class="w-9 h-9 rounded-lg bg-teal-600 flex items-center justify-center"><span class="text-white font-bold text-xs tracking-tight">BL</span></div>
         </div>
         <div class="text-sm mb-3">
           <div class="font-semibold text-slate-800">${esc(party.party_name)}</div>
@@ -1188,13 +1223,13 @@
             <td class="px-4 py-2.5 text-right tnum text-slate-400">—</td>
             <td class="px-4 py-2.5 text-right tnum text-slate-400">—</td>
             <td class="px-4 py-2.5 text-right tnum ${en.debit ? 'text-slate-800 font-medium' : 'text-slate-300'}">${en.debit ? fmt(en.debit) : '—'}</td>
-            <td class="px-4 py-2.5 text-right tnum ${en.credit ? 'text-emerald-700 font-medium' : 'text-slate-300'}">${en.credit ? fmt(en.credit) : '—'}</td>
+            <td class="px-4 py-2.5 text-right tnum ${en.credit ? 'text-teal-700 font-medium' : 'text-slate-300'}">${en.credit ? fmt(en.credit) : '—'}</td>
             <td class="px-4 py-2.5 text-right tnum font-semibold text-slate-900">${fmt(en.running_balance)}</td>
           </tr>`).join('');
         $('#ledger-doc').innerHTML = `
           <div class="px-6 pt-6 pb-4 flex items-start justify-between">
             <div><div class="text-lg font-bold text-slate-900">Customer Ledger</div><div class="text-sm text-slate-500">${esc(party.party_name)} · <span class="font-mono text-xs">${esc(code)}</span></div></div>
-            <div class="text-right"><div class="text-xs uppercase tracking-wide text-slate-400">Closing Balance</div><div class="text-xl font-bold ${led.closing_balance > 0 ? 'text-slate-900' : 'text-emerald-600'} tnum">${money(led.closing_balance)}</div></div>
+            <div class="text-right"><div class="text-xs uppercase tracking-wide text-slate-400">Closing Balance</div><div class="text-xl font-bold ${led.closing_balance > 0 ? 'text-slate-900' : 'text-teal-600'} tnum">${money(led.closing_balance)}</div></div>
           </div>
           <div class="overflow-x-auto">
             <table class="w-full text-sm">
@@ -1358,14 +1393,14 @@
             <div class="text-base font-bold text-slate-900 leading-tight">Biosis Laboratories</div>
             <div class="text-xs text-slate-400">Production Order &amp; Recipe Manifest · ${todayISO()}</div>
           </div>
-          <div class="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center"><span class="text-white font-bold text-xs tracking-tight">BL</span></div>
+          <div class="w-9 h-9 rounded-lg bg-teal-600 flex items-center justify-center"><span class="text-white font-bold text-xs tracking-tight">BL</span></div>
         </div>
         ${sections}
         ${combined}
         <div class="flex justify-end mb-2">
-          <div class="w-80 flex justify-between items-center bg-emerald-50 border border-emerald-100 rounded-lg px-4 py-3">
-            <span class="text-sm font-semibold text-emerald-800">Total Estimated Material Cost</span>
-            <span class="text-lg font-bold text-emerald-700 tnum">${money(plan.grand_total_cost)}</span>
+          <div class="w-80 flex justify-between items-center bg-teal-50 border border-teal-100 rounded-lg px-4 py-3">
+            <span class="text-sm font-semibold text-teal-800">Total Estimated Material Cost</span>
+            <span class="text-lg font-bold text-teal-700 tnum">${money(plan.grand_total_cost)}</span>
           </div>
         </div>
         <div class="sig-row grid grid-cols-2 gap-8 pt-10">
@@ -1393,13 +1428,13 @@
 
     // ---- BATCHES & QUALITY CONTROL -----------------------------------------
     function qcBadge(s) {
-      const m = { Quarantine: 'bg-amber-50 text-amber-700', Approved: 'bg-emerald-50 text-emerald-700', Rejected: 'bg-red-50 text-red-700' };
+      const m = { Quarantine: 'bg-amber-50 text-amber-700', Approved: 'bg-teal-50 text-teal-700', Rejected: 'bg-red-50 text-red-700' };
       return `<span class="text-xs px-2 py-0.5 rounded-full ${m[s] || 'bg-slate-100 text-slate-600'}">${esc(s)}</span>`;
     }
     function qcActions(b) {
       const btn = (s, label, cls) => b.qc_status === s ? '' :
         `<button onclick="setQC(${b.batch_id},'${s}')" class="text-[11px] px-2 py-1 rounded-md border ${cls}">${label}</button>`;
-      return btn('Approved', 'Approve', 'border-emerald-200 text-emerald-700 hover:bg-emerald-50')
+      return btn('Approved', 'Approve', 'border-teal-200 text-teal-700 hover:bg-teal-50')
            + btn('Quarantine', 'Quarantine', 'border-amber-200 text-amber-700 hover:bg-amber-50')
            + btn('Rejected', 'Reject', 'border-red-200 text-red-700 hover:bg-red-50');
     }
@@ -1416,7 +1451,7 @@
     function renderBatchFilter() {
       const chips = [['', 'All'], ['Quarantine', 'Quarantine'], ['Approved', 'Approved'], ['Rejected', 'Rejected']];
       $('#batch-filter').innerHTML = chips.map(([v, l]) =>
-        `<button onclick="setBatchFilter('${v}')" class="px-2.5 py-1 rounded-full border ${state.batchFilter === v ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}">${l}</button>`).join('');
+        `<button onclick="setBatchFilter('${v}')" class="px-2.5 py-1 rounded-full border ${state.batchFilter === v ? 'border-teal-500 bg-teal-50 text-teal-700' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}">${l}</button>`).join('');
     }
     function setBatchFilter(v) { state.batchFilter = v; renderBatchFilter(); loadBatchesList(); }
     async function loadBatchesList() {
@@ -1555,9 +1590,186 @@
     }
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAbout(); });
 
+
+    // ================= ARCHITECTURAL UPDATE (registries CRUD, dual-role, barter, QC, audit) =================
+    const UNITS = ['mg','g','kg','ml','L','Units','Tablets','Capsules','Vials','Bottles','Boxes'];
+    const UNIT_OPTS = (sel) => '<option value="">Unit…</option>' + UNITS.map(u => `<option value="${u}" ${u===sel?'selected':''}>${u}</option>`).join('');
+
+    // Core Registries loader (replaces the old combined directory loader)
+    async function loadDirectory() {
+      try {
+        const [products, parties, materials] = await Promise.all([api('/products'), api('/parties'), api('/procurement')]);
+        state.products = products; state.parties = parties; state.materials = materials;
+        renderProducts(); renderPartiesTable(); populateCompositionSelects();
+        const sel = $('#adj-party');
+        if (sel) sel.innerHTML = '<option value="">Select party…</option>' +
+          parties.map(p => `<option value="${esc(p.party_code)}">${esc(p.party_name)} (${esc(p.party_code)})</option>`).join('');
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    function renderProducts() {
+      $('#products-body').innerHTML = state.products.length ? state.products.map(p => {
+        const low = p.current_stock <= p.min_stock_alert_level;
+        return `<tr class="hover:bg-slate-50">
+          <td class="px-5 py-3 text-slate-400">#${p.product_id}</td>
+          <td class="px-5 py-3 font-medium text-slate-900">${esc(p.product_name)}</td>
+          <td class="px-5 py-3 text-slate-500">${esc(p.packing_unit || '—')}</td>
+          <td class="px-5 py-3 text-right tnum">${money(p.fixed_net_trade_price)}</td>
+          <td class="px-5 py-3 text-right tnum text-slate-500">${fmt(p.min_stock_alert_level)}</td>
+          <td class="px-5 py-3 text-right"><span class="tnum font-medium ${low?'text-amber-600':'text-slate-700'}">${fmt(p.current_stock)}</span>${low?' <span class="badge badge-warn ml-1">LOW</span>':''}</td>
+          <td class="px-5 py-3 text-right no-print whitespace-nowrap"><button class="act" data-tip="Edit product" onclick="editProduct(${p.product_id})">✏️</button> <button class="act" data-tip="Delete product" onclick="deleteRow('product',${p.product_id})">🗑️</button></td>
+        </tr>`;
+      }).join('') : emptyRow(7, 'No products yet — add one above');
+    }
+    function renderPartiesTable() {
+      $('#parties-body').innerHTML = state.parties.length ? state.parties.map(p => {
+        const roles = (p.is_supplier ? '<span class="badge badge-sup">Supplier</span> ' : '') + (p.is_recipient ? '<span class="badge badge-rec">Recipient</span>' : '');
+        return `<tr class="hover:bg-slate-50">
+          <td class="px-5 py-3 font-mono text-xs font-semibold text-slate-700">${esc(p.party_code)}</td>
+          <td class="px-5 py-3 font-medium text-slate-900">${esc(p.party_name)}</td>
+          <td class="px-5 py-3 text-slate-500">${esc(p.city || '—')}</td>
+          <td class="px-5 py-3">${roles || '—'}</td>
+          <td class="px-5 py-3 text-right no-print whitespace-nowrap"><button class="act" data-tip="Edit party" onclick="editParty('${esc(p.party_code)}')">✏️</button> <button class="act" data-tip="Delete party" onclick="deleteRow('party','${esc(p.party_code)}')">🗑️</button></td>
+        </tr>`;
+      }).join('') : emptyRow(5, 'No parties yet — add one above');
+    }
+    async function deleteRow(kind, id) {
+      const bases = { product: '/products/', party: '/parties/', material: '/procurement/' };
+      if (!window.confirm('Delete this ' + kind + '? This cannot be undone.')) return;
+      try {
+        await api(bases[kind] + encodeURIComponent(id), { method: 'DELETE' });
+        toast(kind.charAt(0).toUpperCase() + kind.slice(1) + ' deleted');
+        if (kind === 'material') loadProcurement(); else loadDirectory();
+      } catch (e) { toast(e.message, 'error'); }
+    }
+
+    // ---- edit modal ----
+    function openEditModal(kind, id, title, bodyHtml) {
+      state.editKind = kind; state.editId = id;
+      $('#edit-title').textContent = title; $('#edit-body').innerHTML = bodyHtml;
+      const m = $('#edit-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+    }
+    function closeEdit() { const m = $('#edit-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+    function editProduct(id) {
+      const p = state.products.find(x => x.product_id == id); if (!p) return;
+      openEditModal('product', id, 'Edit Product', `
+        <label class="lbl">Name</label><input id="e-name" class="input w-full mb-3" value="${esc(p.product_name)}">
+        <label class="lbl">Packing</label><input id="e-pack" list="pack-units" class="input w-full mb-3" value="${esc(p.packing_unit||'')}">
+        <div class="grid grid-cols-2 gap-3"><div><label class="lbl">Net price (Rs.)</label><input id="e-price" type="number" step="0.01" class="input w-full" value="${p.fixed_net_trade_price}"></div><div><label class="lbl">Min alert</label><input id="e-min" type="number" step="1" class="input w-full" value="${p.min_stock_alert_level}"></div></div>`);
+    }
+    function editParty(code) {
+      const p = state.parties.find(x => x.party_code === code); if (!p) return;
+      openEditModal('party', code, 'Edit Party', `
+        <label class="lbl">Name</label><input id="e-name" class="input w-full mb-3" value="${esc(p.party_name)}">
+        <label class="lbl">City</label><input id="e-city" list="pk-cities" class="input w-full mb-3" value="${esc(p.city||'')}">
+        <div class="flex items-center gap-4 text-sm text-slate-600 mb-3"><label class="inline-flex items-center gap-1.5"><input type="checkbox" id="e-sup" ${p.is_supplier?'checked':''}> Supplier</label><label class="inline-flex items-center gap-1.5"><input type="checkbox" id="e-rec" ${p.is_recipient?'checked':''}> Recipient</label></div>
+        <label class="lbl">Address</label><input id="e-addr" class="input w-full" value="${esc(p.address||'')}">`);
+    }
+    function editMaterial(id) {
+      const m = state.materials.find(x => x.item_id == id); if (!m) return;
+      openEditModal('material', id, 'Edit Raw Material', `
+        <label class="lbl">Material name</label><input id="e-name" class="input w-full mb-3" value="${esc(m.material_name)}">
+        <label class="lbl">Category</label><input id="e-cat" list="cat-list" class="input w-full mb-3" value="${esc(m.category)}">
+        <div class="grid grid-cols-2 gap-3 mb-3"><div><label class="lbl">Unit</label><select id="e-unit" class="input w-full">${UNIT_OPTS(m.unit)}</select></div><div><label class="lbl">Supplier code</label><input id="e-supc" class="input w-full" value="${esc(m.supplier_code||'')}"></div></div>
+        <div class="grid grid-cols-2 gap-3"><div><label class="lbl">Received</label><input id="e-recv" type="number" step="0.01" class="input w-full" value="${m.received}"></div><div><label class="lbl">Used</label><input id="e-used" type="number" step="0.01" class="input w-full" value="${m.used}"></div></div>`);
+    }
+    async function saveEdit() {
+      const k = state.editKind, id = state.editId; let url, body;
+      if (k === 'product') { url = '/products/' + id; body = { product_name: $('#e-name').value, packing_unit: $('#e-pack').value || null, fixed_net_trade_price: parseFloat($('#e-price').value) || 0, min_stock_alert_level: parseFloat($('#e-min').value) || 0 }; }
+      else if (k === 'party') { url = '/parties/' + encodeURIComponent(id); body = { party_name: $('#e-name').value, city: $('#e-city').value || null, address: $('#e-addr').value || null, is_supplier: $('#e-sup').checked, is_recipient: $('#e-rec').checked }; }
+      else { url = '/procurement/' + id; body = { material_name: $('#e-name').value, category: $('#e-cat').value, unit: $('#e-unit').value || null, supplier_code: $('#e-supc').value || null, received: parseFloat($('#e-recv').value) || 0, used: parseFloat($('#e-used').value) || 0 }; }
+      try { await api(url, { method: 'PUT', body }); toast('Saved'); closeEdit(); if (k === 'material') loadProcurement(); else loadDirectory(); }
+      catch (e) { toast(e.message, 'error'); }
+    }
+
+    // ---- adjust balance / barter ----
+    async function adjustBalance() {
+      const code = $('#adj-party').value; if (!code) return toast('Select a party', 'error');
+      const amt = parseFloat($('#adj-amt').value); if (!(amt > 0)) return toast('Enter an amount', 'error');
+      const desc = ($('#adj-desc').value || '').trim(); if (!desc) return toast('Enter a description', 'error');
+      try {
+        const r = await api(`/ledger/${encodeURIComponent(code)}/adjust`, { method: 'POST', body: { amount: amt, direction: $('#adj-dir').value, description: desc } });
+        toast('Balance adjusted · now ' + money(r.balance));
+        $('#adj-amt').value = ''; $('#adj-desc').value = '';
+      } catch (e) { toast(e.message, 'error'); }
+    }
+
+    // ---- Raw Materials loader (adds edit/delete to receive/use) ----
+    async function loadProcurement() {
+      renderCatFilter();
+      try {
+        const path = state.procCat ? `/procurement?category=${encodeURIComponent(state.procCat)}` : '/procurement';
+        const items = await api(path);
+        $('#procurement-body').innerHTML = items.length ? items.map(it => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 font-medium text-slate-900">${esc(it.material_name)}<div class="text-xs text-slate-400">${esc(it.unit || '')}</div></td>
+            <td class="px-4 py-3"><span class="badge" style="background:#f1f5f9;color:#475569">${esc(it.category)}</span></td>
+            <td class="px-4 py-3 text-right tnum text-slate-600">${fmt(it.received)}</td>
+            <td class="px-4 py-3 text-right tnum text-slate-600">${fmt(it.used)}</td>
+            <td class="px-4 py-3 text-right tnum font-bold ${it.quantity_left <= 0 ? 'text-red-600' : 'text-teal-600'}">${fmt(it.quantity_left)}</td>
+            <td class="px-4 py-3 text-right no-print whitespace-nowrap">
+              <button class="text-xs px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50" data-tip="Add received stock" onclick="moveStock(${it.item_id},'receive')">+ Receive</button>
+              <button class="text-xs px-2 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50" data-tip="Record usage" onclick="moveStock(${it.item_id},'use')">− Use</button>
+              <button class="act" data-tip="Edit material" onclick="editMaterial(${it.item_id})">✏️</button>
+              <button class="act" data-tip="Delete material" onclick="deleteRow('material',${it.item_id})">🗑️</button>
+            </td>
+          </tr>`).join('') : emptyRow(6, 'No materials logged');
+      } catch (e) { toast(e.message, 'error'); }
+    }
+
+    // ---- QC status as colour-coded emoji badge ----
+    function qcBadge(s) {
+      const m = { Quarantine: ['badge-warn', '⚠️'], Approved: ['badge-ok', '✅'], Rejected: ['badge-bad', '❌'] };
+      const v = m[s] || ['', '']; return `<span class="badge ${v[0]}">${v[1]} ${esc(s)}</span>`;
+    }
+
+    // ---- Trace as a modal pop-up ----
+    async function loadTrace(id) {
+      try {
+        const t = await api(`/batches/${id}/trace`);
+        const rows = t.allocations.length ? t.allocations.map(a => `<tr class="border-b border-slate-100"><td class="px-3 py-2 text-slate-500">${esc((a.invoice_date||'').slice(0,10))}</td><td class="px-3 py-2">#${a.sr_no}</td><td class="px-3 py-2 text-slate-800">${esc(a.party_name||a.party_code||'')}</td><td class="px-3 py-2 text-right tnum">${fmt(a.quantity)}</td></tr>`).join('') : `<tr><td colspan="4" class="px-3 py-3 text-center text-slate-400 text-xs">Not yet dispatched — full quantity still in stock.</td></tr>`;
+        $('#trace-body').innerHTML = `
+          <div class="mb-3"><div class="text-base font-bold text-slate-900">Lot Trace — <span class="font-mono text-sm">${esc(t.lot_number)}</span></div>
+          <div class="text-xs text-slate-400 mt-0.5">${esc(t.product_name)} · Exp ${esc(t.expiry_date||'—')} · Remaining ${fmt(t.quantity_remaining)} of ${fmt(t.quantity_produced)} · ${qcBadge(t.qc_status)}</div></div>
+          <div class="overflow-x-auto rounded-lg border border-slate-200"><table class="w-full text-sm"><thead><tr class="text-left text-[10px] uppercase tracking-wide text-slate-400 border-b border-slate-100 bg-slate-50"><th class="px-3 py-2">Date</th><th class="px-3 py-2">Invoice</th><th class="px-3 py-2">Party</th><th class="px-3 py-2 text-right">Qty</th></tr></thead><tbody>${rows}</tbody></table></div>
+          <div class="flex justify-end gap-2 mt-4"><button onclick="exportTrace(${t.batch_id},'pdf')" class="btn-outline text-xs" style="padding:.4rem .7rem" data-tip="Save trace as PDF">PDF</button><button onclick="exportTrace(${t.batch_id},'excel')" class="btn-outline text-xs" style="padding:.4rem .7rem" data-tip="Save trace as Excel">Excel</button></div>`;
+        const m = $('#trace-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    function closeTrace() { const m = $('#trace-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+
+    // ---- Audit Log with multi-tier filtering ----
+    async function loadAudit() {
+      try { state.auditRows = await api('/audit?limit=1000'); renderAuditRows(); }
+      catch (e) { toast(e.message, 'error'); }
+    }
+    function renderAuditRows() {
+      const rows = state.auditRows || [];
+      const from = ($('#aud-from') || {}).value, to = ($('#aud-to') || {}).value, month = ($('#aud-month') || {}).value, type = ($('#aud-type') || {}).value;
+      const filtered = rows.filter(a => {
+        const d = (a.ts || '').slice(0, 10);
+        if (from && d < from) return false;
+        if (to && d > to) return false;
+        if (month && (a.ts || '').slice(0, 7) !== month) return false;
+        if (type && !(a.action || '').includes(type)) return false;
+        return true;
+      });
+      $('#audit-body').innerHTML = filtered.length ? filtered.map(a => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap">${esc(a.ts)}</td>
+          <td class="px-4 py-2.5"><span class="text-xs font-semibold text-slate-700">${esc(a.action)}</span></td>
+          <td class="px-4 py-2.5 text-slate-500">${esc(a.entity || '')}${a.entity_id ? ' #' + esc(a.entity_id) : ''}</td>
+          <td class="px-4 py-2.5 text-slate-600">${esc(a.detail || '')}</td>
+        </tr>`).join('') : emptyRow(4, 'No audit entries match these filters');
+    }
+    function clearAuditFilters() { ['aud-from', 'aud-to', 'aud-month', 'aud-type'].forEach(id => { const el = $('#' + id); if (el) el.value = ''; }); renderAuditRows(); }
+
+    // enlarge dashboard logo (reuse the sidebar logo) + close modals on Escape
+    (function () { const b = document.querySelector('#brand-logo'), d = document.querySelector('#dash-logo'); if (b && d) d.src = b.src; })();
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeEdit(); closeTrace(); } });
+
     // ---- boot --------------------------------------------------------------
     async function checkConnection() {
-      try { await api('/api/info'); $('#conn-dot').className = 'w-2 h-2 rounded-full bg-emerald-500'; $('#conn-text').textContent = 'Connected to API'; }
+      try { await api('/api/info'); $('#conn-dot').className = 'w-2 h-2 rounded-full bg-teal-500'; $('#conn-text').textContent = 'Connected to API'; }
       catch { $('#conn-dot').className = 'w-2 h-2 rounded-full bg-red-500'; $('#conn-text').textContent = 'API offline'; }
     }
     checkConnection();

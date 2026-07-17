@@ -96,14 +96,16 @@ class PartyIn(BaseModel):
     party_name: str = Field(..., min_length=1)
     address: Optional[str] = None
     city: Optional[str] = None
-    party_type: Literal["Supplier", "Recipient"]
+    is_supplier: bool = False      # dual-role: a party can be both
+    is_recipient: bool = True
 
 
 class PartyUpdate(BaseModel):
     party_name: Optional[str] = None
     address: Optional[str] = None
     city: Optional[str] = None
-    party_type: Optional[Literal["Supplier", "Recipient"]] = None
+    is_supplier: Optional[bool] = None
+    is_recipient: Optional[bool] = None
 
 
 class ProductIn(BaseModel):
@@ -128,7 +130,7 @@ class StockMovement(BaseModel):
 
 class ProcurementIn(BaseModel):
     material_name: str = Field(..., min_length=1)
-    category: Literal["Raw Material", "Packaging Material", "Containers/Primary Packaging"]
+    category: str = Field("Raw Material", min_length=1)   # 3 default buckets + custom categories
     supplier_code: Optional[str] = None
     unit: Optional[str] = None
     received: float = Field(0, ge=0)
@@ -137,7 +139,7 @@ class ProcurementIn(BaseModel):
 
 class ProcurementUpdate(BaseModel):
     material_name: Optional[str] = None
-    category: Optional[Literal["Raw Material", "Packaging Material", "Containers/Primary Packaging"]] = None
+    category: Optional[str] = None
     supplier_code: Optional[str] = None
     unit: Optional[str] = None
     received: Optional[float] = Field(None, ge=0)
@@ -166,6 +168,12 @@ class PaymentCreate(BaseModel):
     payment_mode: Literal["Cash", "Bank", "Cheque"]
     description: Optional[str] = None
     date: Optional[str] = None
+
+
+class BalanceAdjust(BaseModel):
+    amount: float = Field(..., gt=0)
+    direction: Literal["debit", "credit"]   # debit = increases what they owe; credit = reduces it
+    description: str = Field(..., min_length=1)
 
 
 # ===========================================================================
@@ -244,23 +252,30 @@ _EFFECTIVE_STOCK_SQL = """
 # ===========================================================================
 @app.post("/parties", status_code=201, tags=["Parties"])
 def create_party(party: PartyIn):
+    if not (party.is_supplier or party.is_recipient):
+        raise HTTPException(status_code=400, detail="A party must be a Supplier, a Recipient, or both.")
+    party_type = "Recipient" if party.is_recipient else "Supplier"   # safe legacy/derived value
     with get_connection() as conn:  # sqlite3 connection is a context manager: commits/rolls back
         try:
             conn.execute(
-                "INSERT INTO parties (party_code, party_name, address, city, party_type) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (party.party_code, party.party_name, party.address, party.city, party.party_type),
+                "INSERT INTO parties (party_code, party_name, address, city, party_type, is_supplier, is_recipient) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (party.party_code, party.party_name, party.address, party.city, party_type,
+                 int(party.is_supplier), int(party.is_recipient)),
             )
+            _audit(conn, "PARTY_CREATE", "party", party.party_code, f"Created party {party.party_name}")
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Could not create party: {e}")
     return {"detail": "Party created.", "party_code": party.party_code}
 
 
 @app.get("/parties", tags=["Parties"])
-def list_parties(party_type: Optional[Literal["Supplier", "Recipient"]] = None):
+def list_parties(role: Optional[str] = None):
     with get_connection() as conn:
-        if party_type:
-            cur = conn.execute("SELECT * FROM parties WHERE party_type = ? ORDER BY party_name", (party_type,))
+        if role == "supplier":
+            cur = conn.execute("SELECT * FROM parties WHERE is_supplier = 1 ORDER BY party_name")
+        elif role == "recipient":
+            cur = conn.execute("SELECT * FROM parties WHERE is_recipient = 1 ORDER BY party_name")
         else:
             cur = conn.execute("SELECT * FROM parties ORDER BY party_name")
         return _rows(cur)
@@ -280,14 +295,19 @@ def update_party(party_code: str, party: PartyUpdate):
     fields = party.model_dump(exclude_unset=True)
     if not fields:
         raise HTTPException(status_code=400, detail="No fields to update.")
-    assignments = ", ".join(f"{k} = ?" for k in fields)
     with get_connection() as conn:
-        cur = conn.execute(
-            f"UPDATE parties SET {assignments} WHERE party_code = ?",
-            (*fields.values(), party_code),
-        )
-        if cur.rowcount == 0:
+        row = conn.execute("SELECT is_supplier, is_recipient FROM parties WHERE party_code = ?", (party_code,)).fetchone()
+        if row is None:
             raise HTTPException(status_code=404, detail="Party not found.")
+        sets = {k: (int(bool(v)) if k in ("is_supplier", "is_recipient") else v) for k, v in fields.items()}
+        is_sup = sets.get("is_supplier", row["is_supplier"])
+        is_rec = sets.get("is_recipient", row["is_recipient"])
+        if not (is_sup or is_rec):
+            raise HTTPException(status_code=400, detail="A party must remain a Supplier, a Recipient, or both.")
+        sets["party_type"] = "Recipient" if is_rec else "Supplier"   # keep legacy value valid
+        assignments = ", ".join(f"{k} = ?" for k in sets)
+        conn.execute(f"UPDATE parties SET {assignments} WHERE party_code = ?", (*sets.values(), party_code))
+        _audit(conn, "PARTY_EDIT", "party", party_code, "Party details updated")
     return {"detail": "Party updated."}
 
 
@@ -300,6 +320,7 @@ def delete_party(party_code: str):
             raise HTTPException(status_code=400, detail="Party is referenced by invoices/ledger and cannot be deleted.")
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Party not found.")
+        _audit(conn, "PARTY_DELETE", "party", party_code, "Party deleted")
     return {"detail": "Party deleted."}
 
 
@@ -316,6 +337,7 @@ def create_product(product: ProductIn):
              product.min_stock_alert_level, product.current_stock),
         )
         product_id = cur.lastrowid
+        _audit(conn, "PRODUCT_CREATE", "product", str(product_id), f"Created product {product.product_name}")
     return {"detail": "Product created.", "product_id": product_id}
 
 
@@ -370,6 +392,7 @@ def update_product(product_id: int, product: ProductUpdate):
         )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Product not found.")
+        _audit(conn, "PRODUCT_EDIT", "product", str(product_id), "Product updated")
     return {"detail": "Product updated."}
 
 
@@ -403,6 +426,7 @@ def delete_product(product_id: int):
             raise HTTPException(status_code=400, detail="Product is referenced by invoices and cannot be deleted.")
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Product not found.")
+        _audit(conn, "PRODUCT_DELETE", "product", str(product_id), "Product deleted")
     return {"detail": "Product deleted."}
 
 
@@ -421,14 +445,13 @@ def create_procurement_item(item: ProcurementIn):
             (item.material_name, item.category, item.supplier_code, item.unit, item.received, item.used),
         )
         item_id = cur.lastrowid
+        _audit(conn, "MATERIAL_CREATE", "material", str(item_id), f"Added material {item.material_name}")
         row = conn.execute("SELECT * FROM procurement_inventory WHERE item_id = ?", (item_id,)).fetchone()
     return dict(row)  # includes auto-calculated quantity_left
 
 
 @app.get("/procurement", tags=["Procurement"])
-def list_procurement(
-    category: Optional[Literal["Raw Material", "Packaging Material", "Containers/Primary Packaging"]] = None
-):
+def list_procurement(category: Optional[str] = None):
     with get_connection() as conn:
         if category:
             cur = conn.execute(
@@ -463,6 +486,7 @@ def update_procurement_item(item_id: int, item: ProcurementUpdate):
         )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Procurement item not found.")
+        _audit(conn, "MATERIAL_EDIT", "material", str(item_id), "Material updated")
         row = conn.execute("SELECT * FROM procurement_inventory WHERE item_id = ?", (item_id,)).fetchone()
     return dict(row)  # quantity_left recomputed automatically
 
@@ -509,6 +533,7 @@ def delete_procurement_item(item_id: int):
         cur = conn.execute("DELETE FROM procurement_inventory WHERE item_id = ?", (item_id,))
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Procurement item not found.")
+        _audit(conn, "MATERIAL_DELETE", "material", str(item_id), "Material deleted")
     return {"detail": "Procurement item deleted."}
 
 
@@ -736,6 +761,26 @@ def receive_payment(payload: PaymentCreate):
         _audit(conn, "PAYMENT", "party", payload.party_code, f"{payload.payment_mode} payment Rs. {payload.amount}")
         balance = _get_balance(conn, payload.party_code)
     return {"detail": "Payment recorded.", "party_code": payload.party_code, "balance": balance}
+
+
+@app.post("/ledger/{party_code}/adjust", status_code=201, tags=["Accounts Receivable"])
+def adjust_balance(party_code: str, adj: BalanceAdjust):
+    """
+    Manual balance override for non-cash barters / alternative settlements
+    (e.g. trading raw materials or assets). Posts a debit or credit with a
+    free-text description so the ledger stays fully explainable.
+    """
+    with get_connection() as conn:
+        _require_party(conn, party_code)
+        debit = adj.amount if adj.direction == "debit" else 0
+        credit = adj.amount if adj.direction == "credit" else 0
+        conn.execute(
+            "INSERT INTO customer_ledger (party_code, description, debit, credit) VALUES (?, ?, ?, ?)",
+            (party_code, f"[Adjustment] {adj.description}", debit, credit),
+        )
+        _audit(conn, "BALANCE_ADJUST", "party", party_code, f"{adj.direction} Rs. {adj.amount} — {adj.description}")
+        balance = _get_balance(conn, party_code)
+    return {"detail": "Balance adjusted.", "party_code": party_code, "balance": balance}
 
 
 @app.get("/ledger/{party_code}", tags=["Accounts Receivable"])

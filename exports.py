@@ -251,7 +251,7 @@ def _style_header(ws, row: int, headers: List[str]) -> None:
     for c, h in enumerate(headers, start=1):
         cell = ws.cell(row=row, column=c, value=h)
         cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="059669")  # emerald
+        cell.fill = PatternFill("solid", fgColor="0D9488")  # emerald
         cell.alignment = Alignment(horizontal="center")
 
 

@@ -152,13 +152,15 @@ SCHEMA_STATEMENTS = [
     # 'Supplier' or 'Recipient' (company customers are Recipients).
     """
     CREATE TABLE IF NOT EXISTS parties (
-        party_code  TEXT PRIMARY KEY,                       -- Unique Party Code (user-assigned)
-        party_name  TEXT NOT NULL,
-        address     TEXT,
-        city        TEXT,
-        party_type  TEXT NOT NULL
-                    CHECK (party_type IN ('Supplier', 'Recipient')),
-        created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        party_code   TEXT PRIMARY KEY,                      -- Unique Party Code (user-assigned)
+        party_name   TEXT NOT NULL,
+        address      TEXT,
+        city         TEXT,
+        party_type   TEXT NOT NULL DEFAULT 'Recipient'      -- legacy/derived, kept for compatibility
+                     CHECK (party_type IN ('Supplier', 'Recipient')),
+        is_supplier  INTEGER NOT NULL DEFAULT 0,            -- dual-role: a party can be BOTH
+        is_recipient INTEGER NOT NULL DEFAULT 1,
+        created_at   TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
     );
     """,
 
@@ -185,12 +187,7 @@ SCHEMA_STATEMENTS = [
     CREATE TABLE IF NOT EXISTS procurement_inventory (
         item_id        INTEGER PRIMARY KEY AUTOINCREMENT,
         material_name  TEXT NOT NULL,
-        category       TEXT NOT NULL
-                       CHECK (category IN (
-                           'Raw Material',
-                           'Packaging Material',
-                           'Containers/Primary Packaging'
-                       )),
+        category       TEXT NOT NULL DEFAULT 'Raw Material',  -- 3 default buckets + custom categories allowed
         supplier_code  TEXT,                                 -- optional link to a Supplier party
         unit           TEXT,
         received       REAL NOT NULL DEFAULT 0,
@@ -339,18 +336,33 @@ SCHEMA_STATEMENTS = [
 ]
 
 
+def _migrate(conn) -> None:
+    """Lightweight, idempotent migrations so older database files stay compatible."""
+    cur = conn.cursor()
+    cols = [r[1] for r in cur.execute("PRAGMA table_info(parties)").fetchall()]
+    added = False
+    if "is_supplier" not in cols:
+        cur.execute("ALTER TABLE parties ADD COLUMN is_supplier INTEGER NOT NULL DEFAULT 0")
+        added = True
+    if "is_recipient" not in cols:
+        cur.execute("ALTER TABLE parties ADD COLUMN is_recipient INTEGER NOT NULL DEFAULT 1")
+        added = True
+    if added:  # backfill dual-role flags from the legacy party_type, one time only
+        cur.execute("UPDATE parties SET is_supplier = 1, is_recipient = 0 WHERE party_type = 'Supplier'")
+        cur.execute("UPDATE parties SET is_supplier = 0, is_recipient = 1 WHERE party_type = 'Recipient'")
+
+
 def init_db() -> str:
     """
-    Create the database file (if missing) and all tables/indexes.
-
-    Safe to call on every startup. Returns the resolved DB path so callers can
-    log exactly where data is being stored.
+    Create the database file (if missing) and all tables/indexes, then run
+    idempotent migrations. Safe to call on every startup. Returns the DB path.
     """
     conn = get_connection()
     try:
         cur = conn.cursor()
         for statement in SCHEMA_STATEMENTS:
             cur.execute(statement)
+        _migrate(conn)
         conn.commit()
     finally:
         conn.close()
