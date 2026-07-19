@@ -74,6 +74,14 @@
     .card-lavender { background:#eef2ff; border:1px solid #c7d2fe; }
     .card-mint     { background:#dcfce7; border:1px solid #6ee7b7; }
     .card-coral    { background:#ffffff; border:1px solid #e2e8f0; border-left:4px solid #fb923c; }
+    /* ---- SaaS Executive Minimalist: tinted metric-icon badges ---- */
+    .mbadge { width:2.5rem; height:2.5rem; border-radius:.85rem; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+    .mbadge-products { background:#eef2ff; color:#6366f1; }                              /* soft pale lavender tint box */
+    .mbadge-parties  { background:#eff6ff; color:#3b82f6; border:1.5px solid #bfdbfe; }  /* clean pale soft-blue accent frame */
+    .mbadge-coral    { background:#fff7f3; color:#f97316; border:1.5px solid #fdba74; }  /* rich pastel coral outline */
+    .mbadge-mint     { background:#ecfdf5; color:#059669; border:1.5px solid #6ee7b7; }  /* matte mint-green border */
+    .alert-dot { width:.5rem; height:.5rem; border-radius:9999px; background:#10b981; box-shadow:0 0 0 3px rgba(16,185,129,.18); display:inline-block; }
+    .chart-axis { font-family:'SFMono-Regular','Consolas','Liberation Mono',Menlo,monospace; font-size:10px; fill:#94a3b8; letter-spacing:.04em; }
     /* ---- theme toggle icon swap ---- */
     .theme-sun { display:none; } .theme-moon { display:inline-block; }
     html.dark .theme-sun { display:inline-block; } html.dark .theme-moon { display:none; }
@@ -103,6 +111,11 @@
     html.dark .card-lavender { background:#1e1b4b; border-color:#3730a3; }
     html.dark .card-mint { background:#052e2b; border-color:#0f766e; }
     html.dark .card-coral { background:#1e293b; border-color:#334155; border-left-color:#fb923c; }
+    html.dark .mbadge-products { background:#312e81; color:#c7d2fe; }
+    html.dark .mbadge-parties  { background:#1e3a8a; color:#bfdbfe; border-color:#3b82f6; }
+    html.dark .mbadge-coral    { background:#3a1e13; color:#fdba74; border-color:#c2410c; }
+    html.dark .mbadge-mint     { background:#052e2b; color:#6ee7b7; border-color:#0f766e; }
+    html.dark .chart-axis { fill:#8b97a8; }
     html.dark .nav-item.active { background:#134e4a; color:#5eead4; }
     html.dark .nav-item.active .nav-ico { color:#5eead4; }
     html.dark ::-webkit-scrollbar-thumb { background:#475569; background-clip:padding-box; }
@@ -212,37 +225,58 @@
             </div>
           </div>
           <div id="dash-expiry-banner" class="mb-4"></div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-            <div class="card-lavender rounded-xl shadow-sm p-5">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-slate-500 uppercase tracking-wide">Products</span>
-                <span class="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-6">
+            <!-- Products : soft pale lavender tint box -->
+            <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-5">
+              <div class="flex items-start justify-between gap-3">
+                <span class="font-mono text-xs font-semibold uppercase tracking-wider text-slate-400">Products</span>
+                <span class="mbadge mbadge-products"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
               </div>
-              <div id="m-products" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
+              <div id="m-products" class="mt-4 text-3xl font-bold text-slate-900 tnum leading-none">—</div>
+              <div class="text-[11px] text-slate-400 mt-2">SKUs on file</div>
             </div>
-            <div class="card-lavender rounded-xl shadow-sm p-5">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-slate-500 uppercase tracking-wide">Parties</span>
-                <span class="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></span>
+            <!-- Parties : clean pale soft-blue accent frame -->
+            <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-5">
+              <div class="flex items-start justify-between gap-3">
+                <span class="font-mono text-xs font-semibold uppercase tracking-wider text-slate-400">Parties</span>
+                <span class="mbadge mbadge-parties"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg></span>
               </div>
-              <div id="m-parties" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
+              <div id="m-parties" class="mt-4 text-3xl font-bold text-slate-900 tnum leading-none">—</div>
+              <div class="text-[11px] text-slate-400 mt-2">Suppliers &amp; recipients</div>
             </div>
-            <div class="card-coral rounded-xl shadow-sm p-5">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-slate-500 uppercase tracking-wide">Outstanding</span>
-                <span class="w-8 h-8 rounded-lg bg-teal-50 flex items-center justify-center text-teal-600"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></span>
+            <!-- Outstanding : rich high-contrast pastel coral outline -->
+            <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-5">
+              <div class="flex items-start justify-between gap-3">
+                <span class="font-mono text-xs font-semibold uppercase tracking-wider text-slate-400">Outstanding</span>
+                <span class="mbadge mbadge-coral"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></span>
               </div>
-              <div id="m-receivable" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
-              <div class="text-xs text-slate-400 mt-1">Total receivable across parties</div>
+              <div id="m-receivable" class="mt-4 text-3xl font-bold text-slate-900 tnum leading-none">—</div>
+              <div class="text-[11px] text-slate-400 mt-2">Total receivable across parties</div>
             </div>
-            <div class="card-mint rounded-xl shadow-sm p-5">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-slate-600 uppercase tracking-wide">Low-Stock Alerts</span>
-                <span class="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+            <!-- Low-Stock : vibrant matte mint-green border + emerald alert dot -->
+            <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-5">
+              <div class="flex items-start justify-between gap-3">
+                <span class="font-mono text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5"><span class="alert-dot"></span>Low-Stock</span>
+                <span class="mbadge mbadge-mint"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
               </div>
-              <div id="m-lowstock" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
-              <div class="text-xs text-slate-400 mt-1">Products at or below alert level</div>
+              <div id="m-lowstock" class="mt-4 text-3xl font-bold text-slate-900 tnum leading-none">—</div>
+              <div class="text-[11px] text-slate-400 mt-2">Products at or below alert level</div>
             </div>
+          </div>
+
+          <!-- ===== Factory analytics : zero-dependency offline SVG dual-area graph ===== -->
+          <div class="bg-white border border-slate-200 rounded-2xl shadow-sm p-5 mb-6">
+            <div class="flex flex-wrap items-start justify-between gap-3 mb-3">
+              <div>
+                <h2 class="font-semibold text-slate-900">Factory Analytics</h2>
+                <p class="text-xs text-slate-400">Rolling 6-month production output &amp; receivables</p>
+              </div>
+              <div class="flex items-center gap-4 text-xs font-medium">
+                <span class="flex items-center gap-1.5 text-slate-500"><span style="width:.62rem;height:.62rem;border-radius:9999px;background:#10b981;display:inline-block"></span>Medicine Volume <span id="ch-vol-tot" class="tnum text-slate-400 font-normal"></span></span>
+                <span class="flex items-center gap-1.5 text-slate-500"><span style="width:.62rem;height:.62rem;border-radius:9999px;background:#6366f1;display:inline-block"></span>Receivables <span id="ch-ar-tot" class="tnum text-slate-400 font-normal"></span></span>
+              </div>
+            </div>
+            <div id="dash-chart" class="w-full overflow-x-auto"></div>
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -939,11 +973,85 @@
     }
 
     // ---- 1. DASHBOARD ------------------------------------------------------
+    // ---- offline, zero-dependency analytics chart (hand-rolled SVG) -------
+    const MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    function dashMonths(n) {
+      const out = [], now = new Date();
+      for (let i = n - 1; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        out.push({ key: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), label: MONTH_ABBR[d.getMonth()] });
+      }
+      return out;
+    }
+    const chAbbr = (n) => {
+      n = Number(n) || 0; const a = Math.abs(n);
+      if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
+      if (a >= 1e3) return (n / 1e3).toFixed(a >= 1e4 ? 0 : 1) + 'k';
+      return String(Math.round(n));
+    };
+    // Catmull-Rom -> cubic Bézier for elegant, non-overshooting curves
+    function chSmooth(pts) {
+      if (!pts.length) return '';
+      if (pts.length < 3) return 'M' + pts.map(p => p[0] + ',' + p[1]).join(' L');
+      let d = 'M' + pts[0][0] + ',' + pts[0][1];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2, t = 0.16;
+        d += ' C' + (p1[0] + (p2[0] - p0[0]) * t) + ',' + (p1[1] + (p2[1] - p0[1]) * t)
+           + ' ' + (p2[0] - (p3[0] - p1[0]) * t) + ',' + (p2[1] - (p3[1] - p1[1]) * t)
+           + ' ' + p2[0] + ',' + p2[1];
+      }
+      return d;
+    }
+    function renderFactoryChart(labels, vol, ar) {
+      const box = $('#dash-chart'); if (!box) return;
+      const sumV = vol.reduce((a, b) => a + b, 0), sumA = ar.reduce((a, b) => a + b, 0);
+      const vt = $('#ch-vol-tot'), at = $('#ch-ar-tot');
+      if (vt) vt.textContent = sumV ? '· ' + fmt(Math.round(sumV)) + ' units' : '';
+      if (at) at.textContent = sumA ? '· ' + money(sumA) : '';
+      if (!sumV && !sumA) { box.innerHTML = '<div class="text-center text-sm text-slate-400 py-14">Charts populate as you record production &amp; billing.</div>'; return; }
+      const W = 820, H = 240, padL = 46, padR = 54, padT = 18, padB = 30;
+      const plotW = W - padL - padR, plotH = H - padT - padB, baseY = H - padB, n = labels.length;
+      const xAt = (i) => n <= 1 ? padL + plotW / 2 : padL + plotW * i / (n - 1);
+      const maxV = Math.max.apply(null, vol.concat([1])) * 1.15;
+      const maxA = Math.max.apply(null, ar.concat([1])) * 1.15;
+      const yV = (v) => padT + (1 - v / maxV) * plotH;
+      const yA = (v) => padT + (1 - v / maxA) * plotH;
+      const volPts = vol.map((v, i) => [xAt(i), yV(v)]);
+      const arPts = ar.map((v, i) => [xAt(i), yA(v)]);
+      const volLine = chSmooth(volPts), arLine = chSmooth(arPts);
+      const volArea = volLine + ' L' + xAt(n - 1) + ',' + baseY + ' L' + xAt(0) + ',' + baseY + ' Z';
+      const arArea = arLine + ' L' + xAt(n - 1) + ',' + baseY + ' L' + xAt(0) + ',' + baseY + ' Z';
+      let grid = '';
+      for (let g = 0; g <= 3; g++) { const y = padT + plotH * g / 3; grid += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="rgba(148,163,184,.16)" stroke-width="1"/>'; }
+      let xlab = ''; labels.forEach((l, i) => { xlab += '<text class="chart-axis" x="' + xAt(i) + '" y="' + (H - 10) + '" text-anchor="middle">' + l + '</text>'; });
+      const yLeft = '<text class="chart-axis" x="' + (padL - 8) + '" y="' + (padT + 4) + '" text-anchor="end">' + chAbbr(maxV / 1.15) + '</text>'
+                  + '<text class="chart-axis" x="' + (padL - 8) + '" y="' + baseY + '" text-anchor="end">0</text>';
+      const yRight = '<text class="chart-axis" x="' + (W - padR + 8) + '" y="' + (padT + 4) + '" text-anchor="start">Rs ' + chAbbr(maxA / 1.15) + '</text>'
+                   + '<text class="chart-axis" x="' + (W - padR + 8) + '" y="' + baseY + '" text-anchor="start">0</text>';
+      const lastV = volPts[n - 1], lastA = arPts[n - 1];
+      box.innerHTML =
+        '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="display:block;min-width:520px" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Factory analytics: medicine volume output and receivables over the last 6 months">'
+        + '<defs>'
+        + '<linearGradient id="gradEmerald" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#10b981" stop-opacity="0.30"/><stop offset="100%" stop-color="#10b981" stop-opacity="0.02"/></linearGradient>'
+        + '<linearGradient id="gradIndigo" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#6366f1" stop-opacity="0.16"/><stop offset="100%" stop-color="#6366f1" stop-opacity="0.01"/></linearGradient>'
+        + '</defs>'
+        + grid
+        + '<path d="' + arArea + '" fill="url(#gradIndigo)"/>'
+        + '<path d="' + volArea + '" fill="url(#gradEmerald)"/>'
+        + '<path d="' + arLine + '" fill="none" stroke="#6366f1" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>'
+        + '<path d="' + volLine + '" fill="none" stroke="#10b981" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>'
+        + '<circle cx="' + lastA[0] + '" cy="' + lastA[1] + '" r="4" fill="#6366f1"/>'
+        + '<circle cx="' + lastV[0] + '" cy="' + lastV[1] + '" r="4.5" fill="#10b981"/>'
+        + yLeft + yRight + xlab
+        + '</svg>';
+    }
+
     async function loadDashboard() {
       try {
-        const [products, parties, invoices, low, expiry] = await Promise.all([
+        const [products, parties, invoices, low, expiry, batches] = await Promise.all([
           api('/products'), api('/parties'), api('/invoices'), api('/products/low-stock'),
-          api('/batches-expiry?days=90').catch(() => ({ rows: [] }))
+          api('/batches-expiry?days=90').catch(() => ({ rows: [] })),
+          api('/batches').catch(() => [])
         ]);
         // expiry alert banner (only when something needs attention)
         const expRows = expiry.rows || [];
@@ -982,6 +1090,14 @@
             <div><div class="text-sm font-medium text-slate-800">${esc(p.product_name)}</div><div class="text-xs text-slate-400">Min ${fmt(p.min_stock_alert_level)} ${esc(p.packing_unit || '')}</div></div>
             <div class="text-right"><div class="text-sm font-bold text-amber-700 tnum">${fmt(p.current_stock)}</div><div class="text-[10px] uppercase tracking-wide text-amber-500">in stock</div></div>
           </div>`).join('') : `<div class="text-center text-sm text-slate-400 py-10">All products above alert level ✓</div>`;
+
+        // ---- Factory Analytics: rolling 6-month output & receivables ----
+        const mo = dashMonths(6);
+        const midx = Object.fromEntries(mo.map((m, i) => [m.key, i]));
+        const vol = new Array(mo.length).fill(0), arr = new Array(mo.length).fill(0);
+        (batches || []).forEach(b => { const k = (b.manufacture_date || '').slice(0, 7); if (k in midx) vol[midx[k]] += Number(b.quantity_produced || 0); });
+        (invoices || []).forEach(v => { const k = (v.invoice_date || '').slice(0, 7); if (k in midx && v.document_type === 'Invoice') arr[midx[k]] += Number(v.final_net_balance || 0); });
+        renderFactoryChart(mo.map(m => m.label), vol, arr);
       } catch (e) { toast(e.message, 'error'); }
     }
     const emptyRow = (cols, msg) => `<tr><td colspan="${cols}" class="px-5 py-10 text-center text-slate-400 text-sm">${msg}</td></tr>`;
