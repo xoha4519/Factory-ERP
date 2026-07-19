@@ -555,8 +555,8 @@
                         <select id="line-product" class="input w-full"><option value="">Select…</option></select>
                       </div>
                       <div class="md:col-span-2">
-                        <label class="lbl">Rate</label>
-                        <input id="line-rate" type="number" readonly class="input w-full bg-slate-50 tnum" placeholder="auto" />
+                        <label class="lbl">Rate (Rs.)</label>
+                        <input id="line-rate" type="number" step="0.01" min="0" class="input w-full tnum" placeholder="type price" data-tip="Auto-fills the catalogue price — overtype it for this document only" />
                       </div>
                       <div class="md:col-span-2">
                         <label class="lbl">Qty</label>
@@ -1249,8 +1249,18 @@
       if (!p) return toast('Select a product', 'error');
       const qty = parseFloat($('#line-qty').value);
       if (!qty || qty <= 0) return toast('Enter a valid quantity', 'error');
-      state.lines.push({ product_id: p.product_id, product_name: p.product_name, rate: p.fixed_net_trade_price, quantity: qty, batch_number: $('#line-batch').value || null, expiry_date: $('#line-expiry').value || null });
+      const rawRate = $('#line-rate').value;
+      let rate = parseFloat(rawRate);
+      if (rawRate === '' || isNaN(rate)) rate = Number(p.fixed_net_trade_price) || 0;   // fall back to catalogue price
+      if (rate < 0) return toast('Rate cannot be negative', 'error');
+      state.lines.push({ product_id: p.product_id, product_name: p.product_name, rate: rate, list_price: Number(p.fixed_net_trade_price) || 0, quantity: qty, batch_number: $('#line-batch').value || null, expiry_date: $('#line-expiry').value || null });
       $('#line-product').value = ''; $('#line-rate').value = ''; $('#line-qty').value = 1; $('#line-batch').value = ''; $('#line-expiry').value = '';
+      renderLines();
+    }
+    function updateLineRate(i, v) {
+      let r = parseFloat(v);
+      if (isNaN(r) || r < 0) r = 0;
+      state.lines[i].rate = r;
       renderLines();
     }
     function removeLine(i) { state.lines.splice(i, 1); renderLines(); }
@@ -1261,7 +1271,10 @@
           <td class="px-4 py-2.5 text-slate-500">${esc(l.batch_number || '—')}</td>
           <td class="px-4 py-2.5 text-slate-500">${esc(l.expiry_date || '—')}</td>
           <td class="px-4 py-2.5 text-right tnum">${fmt(l.quantity)}</td>
-          <td class="px-4 py-2.5 text-right tnum">${fmt(l.rate)}</td>
+          <td class="px-4 py-2.5 text-right">
+            <input type="number" step="0.01" min="0" value="${l.rate}" onchange="updateLineRate(${i}, this.value)" aria-label="Rate" class="input tnum text-right !py-1 !px-2 w-24 inline-block" />
+            ${(l.list_price != null && Number(l.rate) !== Number(l.list_price)) ? `<div class="text-[10px] text-amber-600 mt-0.5" data-tip="Catalogue price is ${money(l.list_price)}">edited · was ${money(l.list_price)}</div>` : ''}
+          </td>
           <td class="px-4 py-2.5 text-right tnum font-medium">${money(l.quantity * l.rate)}</td>
           <td class="px-2 py-2.5 text-right"><button onclick="removeLine(${i})" class="text-slate-300 hover:text-red-500">✕</button></td>
         </tr>`).join('') : emptyRow(7, 'No line items yet');
@@ -1287,7 +1300,7 @@
           invoice_date: $('#bill-date').value || null,
           apply_previous_balance: $('#carry-toggle').checked,
           allow_negative_stock: $('#allow-neg').checked,
-          items: state.lines.map(l => ({ product_id: l.product_id, quantity: l.quantity, batch_number: l.batch_number, expiry_date: l.expiry_date })),
+          items: state.lines.map(l => ({ product_id: l.product_id, quantity: l.quantity, unit_price: l.rate, batch_number: l.batch_number, expiry_date: l.expiry_date })),
         }});
         const logistics = { bilty: $('#log-bilty').value, packs: $('#log-packs').value, shipper: $('#log-shipper').value };
         renderInvoiceDoc(inv, logistics);

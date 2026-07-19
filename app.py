@@ -151,6 +151,10 @@ class InvoiceItemIn(BaseModel):
     quantity: float = Field(..., gt=0)
     batch_number: Optional[str] = None
     expiry_date: Optional[str] = None  # ISO string, e.g. "2027-12-31"
+    # Per-line selling price for THIS document. When provided it overrides the
+    # product's catalogue fixed_net_trade_price (market prices move; the standard
+    # price stays put). When omitted, the catalogue price is used as before.
+    unit_price: Optional[float] = Field(None, ge=0)
 
 
 class InvoiceCreate(BaseModel):
@@ -562,8 +566,9 @@ def create_invoice(payload: InvoiceCreate):
       1. Validate the party.
       2. Snapshot the previous balance IF the toggle is on (before posting).
       3. Insert the header (auto Sr. # + auto Date).
-      4. For each line: auto-fetch the product's fixed price -> rate,
-         Net Amount = quantity * rate, insert the line, and (for Invoices)
+      4. For each line: rate = the line's unit_price when supplied, else the
+         product's catalogue fixed price. Net Amount = quantity * rate, insert
+         the line, and (for Invoices)
          deduct Finished-Goods stock -- blocked if it would go negative unless
          allow_negative_stock is true.
       5. Write final totals: final_net_balance = subtotal (+ previous_balance).
@@ -591,6 +596,7 @@ def create_invoice(payload: InvoiceCreate):
         sr_no = cur.lastrowid
 
         subtotal = 0.0
+        price_overrides = 0
         for line in payload.items:
             product = cur.execute(
                 "SELECT product_name, fixed_net_trade_price, current_stock FROM products WHERE product_id = ?",
@@ -599,7 +605,15 @@ def create_invoice(payload: InvoiceCreate):
             if product is None:
                 raise HTTPException(status_code=404, detail=f"Product id {line.product_id} not found.")
 
-            rate = product["fixed_net_trade_price"]          # auto-fetched standard price
+            # Rate = the typed per-line price when supplied, else the catalogue
+            # standard price. This lets billing follow the market without editing
+            # the product every time.
+            if line.unit_price is not None:
+                rate = round(float(line.unit_price), 2)
+                if round(rate, 2) != round(float(product["fixed_net_trade_price"]), 2):
+                    price_overrides += 1
+            else:
+                rate = product["fixed_net_trade_price"]
             net_amount = round(line.quantity * rate, 2)      # Net Amount = Quantity * Rate
             subtotal += net_amount
 
@@ -670,7 +684,8 @@ def create_invoice(payload: InvoiceCreate):
                 (payload.party_code, f"{payload.document_type} #{sr_no}", subtotal, sr_no),
             )
         _audit(cur, "INVOICE_CREATE" if posts_to_accounts else "ESTIMATE_CREATE", "invoice", str(sr_no),
-               f"{payload.document_type} #{sr_no} for {payload.party_code}; subtotal Rs. {subtotal}")
+               f"{payload.document_type} #{sr_no} for {payload.party_code}; subtotal Rs. {subtotal}"
+               + (f"; {price_overrides} line(s) at a custom price" if price_overrides else ""))
 
         conn.commit()
         return _load_invoice(cur, sr_no)
