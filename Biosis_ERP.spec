@@ -19,8 +19,11 @@ What this enforces
                         already anchors factory_erp.db next to the .exe (uses
                         sys.executable, never the temp _MEIPASS), so data survives
                         every run and shutdown.
-5. CUSTOM ICON       -> assets/biosis.ico (guarded: a missing icon won't break
-                        the build).
+5. CUSTOM ICON       -> resolved to an ABSOLUTE path (fixed install path first,
+                        then SPECPATH-relative fallbacks so the icon is found even
+                        if the project folder is moved). Guarded: a missing icon
+                        won't break the build, and the resolved path is printed
+                        at build time so you can confirm it was applied.
 """
 
 import os
@@ -69,9 +72,23 @@ hiddenimports += ["fpdf", "openpyxl"]
 
 binaries = list(webview_binaries)
 
-# --- 5) CUSTOM ICON (guarded) ----------------------------------------------
-_icon = os.path.join("assets", "biosis.ico")
-icon_arg = _icon if os.path.exists(_icon) else None
+# --- 5) CUSTOM ICON (absolute path, guarded) -------------------------------
+# Point PyInstaller at the icon by ABSOLUTE path so the current working
+# directory can never cause it to be silently dropped. The icon ships in
+# assets/ (build_app.bat decodes assets/biosis.ico.b64 -> assets/biosis.ico
+# before this spec runs), so on the build PC the real file is at
+#   C:\Biosis ERP\Factory-ERP-main\assets\biosis.ico
+# The candidates are tried in order; the first that exists wins.
+_specdir = globals().get("SPECPATH", os.path.abspath(os.getcwd()))
+_icon_candidates = [
+    r"C:\Biosis ERP\Factory-ERP-main\biosis.ico",             # exact path requested
+    r"C:\Biosis ERP\Factory-ERP-main\assets\biosis.ico",      # where biosis.ico actually ships
+    os.path.join(_specdir, "assets", "biosis.ico"),           # robust: relative to THIS spec
+    os.path.join(_specdir, "biosis.ico"),
+]
+icon_arg = next((p for p in _icon_candidates if os.path.exists(p)), None)
+print("[Biosis_ERP.spec] app icon -> "
+      + (icon_arg if icon_arg else "NOT FOUND — building without a custom icon"))
 
 
 a = Analysis(
