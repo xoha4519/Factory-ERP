@@ -1330,6 +1330,92 @@ def export_audit_excel(limit: int = 500):
 
 
 # ===========================================================================
+# DELIVERY CHALLANS  (standalone shipping module)
+# ===========================================================================
+class ChallanItemIn(BaseModel):
+    description: str = Field(..., min_length=1)   # hybrid: choose from lists OR type freely
+    quantity: Optional[float] = None
+    unit: Optional[str] = None
+    remarks: Optional[str] = None
+
+
+class ChallanCreate(BaseModel):
+    party_code: Optional[str] = None
+    consignee: Optional[str] = None
+    address: Optional[str] = None
+    bilty_no: Optional[str] = None
+    packs: Optional[str] = None
+    shipper: Optional[str] = None
+    remarks: Optional[str] = None
+    items: List[ChallanItemIn]
+
+
+def _load_challan(cur, challan_id: int) -> dict:
+    c = cur.execute("SELECT * FROM challans WHERE challan_id = ?", (challan_id,)).fetchone()
+    if c is None:
+        raise HTTPException(status_code=404, detail=f"Challan #{challan_id} not found.")
+    d = dict(c)
+    d["items"] = [dict(r) for r in cur.execute("SELECT * FROM challan_items WHERE challan_id = ? ORDER BY id", (challan_id,))]
+    d["party_name"] = None
+    if d.get("party_code"):
+        row = cur.execute("SELECT party_name FROM parties WHERE party_code = ?", (d["party_code"],)).fetchone()
+        if row:
+            d["party_name"] = row["party_name"]
+    return d
+
+
+@app.post("/challans", status_code=201, tags=["Challan"])
+def create_challan(payload: ChallanCreate):
+    """Create a delivery challan: auto sequential Receipt # + live date, free-text lines."""
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="A challan needs at least one line item.")
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO challans (party_code, consignee, address, bilty_no, packs, shipper, remarks) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (payload.party_code, payload.consignee, payload.address, payload.bilty_no,
+             payload.packs, payload.shipper, payload.remarks),
+        )
+        cid = cur.lastrowid   # sequential auto Receipt Number
+        for it in payload.items:
+            cur.execute(
+                "INSERT INTO challan_items (challan_id, description, quantity, unit, remarks) VALUES (?, ?, ?, ?, ?)",
+                (cid, it.description, it.quantity, it.unit, it.remarks),
+            )
+        _audit(cur, "CHALLAN_CREATE", "challan", str(cid), f"Delivery Challan #{cid} ({len(payload.items)} line(s))")
+        conn.commit()
+        return _load_challan(cur, cid)
+    except HTTPException:
+        conn.rollback(); raise
+    except Exception as e:
+        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to create challan: {e}")
+    finally:
+        conn.close()
+
+
+@app.get("/challans", tags=["Challan"])
+def list_challans(limit: int = 50):
+    with get_connection() as conn:
+        return _rows(conn.execute("SELECT * FROM challans ORDER BY challan_id DESC LIMIT ?", (int(limit),)))
+
+
+@app.get("/challans/{challan_id}", tags=["Challan"])
+def get_challan(challan_id: int):
+    with get_connection() as conn:
+        return _load_challan(conn, challan_id)
+
+
+@app.get("/export/challans/{challan_id}/pdf", tags=["Challan"])
+def export_challan_pdf(challan_id: int):
+    with get_connection() as conn:
+        data = _load_challan(conn, challan_id)
+    return Response(content=exports.challan_pdf(data), media_type="application/pdf",
+                    headers=_attach(f"Challan_{challan_id}.pdf"))
+
+
+# ===========================================================================
 # DESKTOP CONTAINER  (Layer 1 -- pywebview)
 # ---------------------------------------------------------------------------
 # Run the uvicorn server silently in a daemon thread and present it inside a

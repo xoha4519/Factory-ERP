@@ -60,7 +60,54 @@
     .badge-rec { background:#ccfbf1; color:#0f766e; }
     /* small icon action button */
     .act { display:inline-flex; align-items:center; justify-content:center; width:1.9rem; height:1.9rem; border-radius:.5rem; border:1px solid #e2e8f0; }
+
     .act:hover { background:#f8fafc; }
+    /* ---- always-visible high-visibility scrollbars ---- */
+    * { scrollbar-width: thin; scrollbar-color: #94a3b8 transparent; }
+    ::-webkit-scrollbar { width: 12px; height: 12px; }
+    ::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 9999px; border: 3px solid transparent; background-clip: padding-box; }
+    ::-webkit-scrollbar-thumb:hover { background: #64748b; background-clip: padding-box; }
+    .overflow-x-auto, .overflow-y-auto, .overflow-auto { scrollbar-gutter: stable; }
+    /* ---- light-mode premium lavender shadow ---- */
+    .shadow-sm { box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 6px 18px rgba(99,102,241,.07); }
+    /* ---- neon-pastel dashboard cards ---- */
+    .card-lavender { background:#eef2ff; border:1px solid #c7d2fe; }
+    .card-mint     { background:#dcfce7; border:1px solid #6ee7b7; }
+    .card-coral    { background:#ffffff; border:1px solid #e2e8f0; border-left:4px solid #fb923c; }
+    /* ---- theme toggle icon swap ---- */
+    .theme-sun { display:none; } .theme-moon { display:inline-block; }
+    html.dark .theme-sun { display:inline-block; } html.dark .theme-moon { display:none; }
+    /* ================= DARK MODE (deep charcoal editorial) ================= */
+    html.dark body { background:#0f172a; color:#e2e8f0; }
+    html.dark .bg-white { background:#1e293b !important; }
+    html.dark .bg-white\/90 { background:rgba(15,23,42,.92) !important; }
+    html.dark .bg-slate-50, html.dark .bg-slate-50\/60, html.dark .bg-slate-50\/50 { background:#0f172a !important; }
+    html.dark .bg-slate-100 { background:#334155 !important; }
+    html.dark .border-slate-100 { border-color:#243049 !important; }
+    html.dark .border-slate-200 { border-color:#334155 !important; }
+    html.dark .border-slate-300 { border-color:#475569 !important; }
+    html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color:#243049 !important; }
+    html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) { border-color:#334155 !important; }
+    html.dark .text-slate-900 { color:#f1f5f9 !important; }
+    html.dark .text-slate-800 { color:#e2e8f0 !important; }
+    html.dark .text-slate-700 { color:#cbd5e1 !important; }
+    html.dark .text-slate-600 { color:#aab6c6 !important; }
+    html.dark .text-slate-500 { color:#94a3b8 !important; }
+    html.dark .text-slate-400 { color:#8b97a8 !important; }
+    html.dark .hover\:bg-slate-50:hover, html.dark .hover\:bg-slate-100:hover { background:#243049 !important; }
+    html.dark .input { background:#0f172a; border-color:#334155; color:#e2e8f0; }
+    html.dark .btn-outline { background:#1e293b; border-color:#334155; color:#cbd5e1; }
+    html.dark .btn-outline:hover { background:#243049; }
+    html.dark .act { border-color:#334155; }
+    html.dark .shadow-sm, html.dark .shadow-2xl, html.dark .shadow-lg { box-shadow:0 1px 3px rgba(0,0,0,.5) !important; }
+    html.dark .card-lavender { background:#1e1b4b; border-color:#3730a3; }
+    html.dark .card-mint { background:#052e2b; border-color:#0f766e; }
+    html.dark .card-coral { background:#1e293b; border-color:#334155; border-left-color:#fb923c; }
+    html.dark .nav-item.active { background:#134e4a; color:#5eead4; }
+    html.dark .nav-item.active .nav-ico { color:#5eead4; }
+    html.dark ::-webkit-scrollbar-thumb { background:#475569; background-clip:padding-box; }
+    html.dark [data-tip]:hover::after { background:#e2e8f0; color:#0f172a; }
+    html.dark [data-tip]:hover::before { border-top-color:#e2e8f0; }
     /* Signature baseline */
     .sig-line { border-top: 1.5px solid #334155; }
     /* Views */
@@ -115,14 +162,16 @@
     <!-- ============================ SIDEBAR ============================ -->
     <aside class="no-print w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col fixed inset-y-0 left-0 z-20">
       <div class="h-16 flex items-center gap-3 px-6 border-b border-slate-200">
-        <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAp8ElEQVR42t19ebAmV3Xf79zb3d/2tpl50sxoZiQkhAQIJCwBRsg2AiSMZMlgQNiSC2IH7LKMY6CcsBhcxosUXEVIsJPYiUmc2AllNAU4kh1iYjB4wwJsEyHAiwyB0aBlljfztm/pvvfkj7v0ud39vTdKVJVUHjXove/16+Xcc8/yO79zmnCOX8ysABARGf/zaILq2gzqerb8fAW6FAqrsFggIgLhyfli8T11fNb8HXY4ZocLuFumczl4E8BJAA8B+ByATwP4LBFtebloAExE9lyuTucofB0E//Da2nPOW1p6fQF1KxQuxf9HX8ZYlMaAiKAoFQ35n5VSUOJXxjKssQ+R1vdtjrd+c8/CwhebMvvfXgCv9UxE/M3Tp5+9d7Dw7oHOb1M56OH1s/irR7+Ov1571DyydYamVSlUiADiRBGJ/fccLsoAU7iQ+yULRQvHh29Y/Le+QbD/nMPnDBAzGOKczP7aHJ4LYAaBMCr6OLy8D8/cfwTPPHAE5y2soLIW43Lqha1qQZE7nTWWw5WIoPv9PkZ9jfXNCWulj25Op794YO/il5iZvNWwT3gBwgrec889+oabb373cm/0DpWhf+9ffxG//Xf3V/ef/Jr61vaGmlQzwFohaWqbC+Zu+2HZC1YuAIvPxYJY1MeG528tjD8unMPKY8KCW3eMhfs/f42iGODilVVcf/EVuP251+N5F12GaVWitAa5yna2bMzhjNnyygiTSTmpjH3vJ/7rvb/42te+1uy0G2gn4T986tSR5eHotxb6vRd94djX8Qufv9d84ptf0RMzg84L5EpDkYrbc+4ZpRb6Q4KGEjPYMgiA4lqrOX7vTkDsdxFb95l1Wk7hHH4XkL8Os1sM8gvmfgdw2IrGnwsArIUxFqasgNkUo4VF3HH1d+GfvOTVuGB5HzbLCTK/CNQ0TY3HtNYarbXeszTA1vbsM2cm5nWH9w2PzVsEmif8R0+fvnJhOPzdUa935Nf/8tPlz97/X7JHxuvUzwtopWHhtzEptzUpsR4gBIGTs0bkBYTaXLA3TRRNCUN5Da5NC8DWgvyx0uwE7ae4aPXO4LCw1ml9XICwywwAtsm5yP+vqirY8Taefvhi/PJrfgwvfMozsD4dI9eZc9ZiEbriAnY3Uq0sj/LJtDy2OZ7ecmDv4gNdi6DkD/cI4Y8Ggz8Y5b0jd/3JvdVP/NGH8lPTbRoVfUARDHuTRgrs7SKR0w6lCFo5J6aJoAggRe73ityB3osFu4rwUMr9I4SHJP9rcgus/LHy8SnGMf57Cjfj1IAYwQAz+culFweT+4UFw1gDRUAxWsBfP3oMr/3g3fjdB+/HQtFDaUqx0PMDLiIiRZSvndmstNZHFvrFHxx79PSVzqSz7twBweGe2t6+IGO6f3kwOPQv7v99848/e1TnWQalFIz/CxUeUgje7QJOtoL0yWCALUcz7/5rwz4AWW9KGVDeB3BikthdV5gUiN9TdBvW7xT/O8uwbOPuIRscNEUf4c5loxsJ19BEmE2n2DMa4cM//A4878LLMa5myHXud8LOcQwRUBljFhZGupyVx8uJ+fZ9+4bfko5ZeeEHxVBcVh9eHg0O/fe/f7D6+b/8Pa2VgiKCjfoSNJVBymk8FIOJ3U35z0gpd3YllNWfy+udM18+RGIVFpLAiuoH9A9JRLDEqPeOM3IsFIAIyJQGg2HYYGYqGLLuXqhWC0TV8NEapXLkGGJa5L0Ca9ubeOvHPojH1k9DgWCsCV5sl/Ad0Frrrc3tajjsHULGHw772Ms8ikcRkTmxdvbdq8tL1z1y4lR59199PFubbaHIMufsoro7gTlhe60nL3BvKiwBlhhWCIaCEZcmifwixPjUfc7N/IvSH6TiUfQ5BGbG9vYmlAUWqcAFvUX0dQEOO0Cei5rKS0iu7G/aMCMvevjy//w7fOAP70VPaVSmgvU+a9dlYEAplZ09u1XuWx5dd+LUxru9H1AAkN1zzz0agF1fX3+6Ufpdk82J+djX/ir7o29+FcNeHwbsbKS4RUA4oqC1QSdIahfBegVTXmflToqmoI6LoLzddvZa5Ane2FuwEyKHiMTdkbWMDMDdN/8QbrrsOVgo+ljuD/EXD/89vvvX3gM9GADsop16Jdx1UhkSiGROAVi20EUfH/rCp/EDV38nnnnBRahMBdKZu8fU0ja8QzTJ2ZnNiekPinedOLH+YQB/c88992h12223gYh4avmu0WCYr21v8T1/93my3tFYroWJ4GiF72ZvnoKJcVFRbUKCWbHh4eAdKgkVDrZdPAATdQbN4SgS4QeBYIzBwCjc+fwb8Yz9h3FkzyqWBkO8+GnPxi2XPxfjx45jPBnDeCWJMRrPDwmFg4TWGc6un8FH/8efQZNCZWwddc3dBcIfEpGpKh4OezlyuouI+LbbbnOmZ2Nj44oiy1+5vb5hv7r2reyLpx9GkefJiaM9pnrFg+YHZxS1oRHNhMOtNztR04QlcMc5lZPWgeozpzaJxYIwQwOYnN3AN049DmMNjLUw1sIy472veD3ufPGr8fLLr8Zir+9DTrcj0To3J0tBdZAC6Ax/+NCXcHpzHcrF/InseScwyz1kdnZ92/by/JWnNjauICKjAMAwvXE4GiiybP/y9DGcNRNopcFci4nrSM+bmmA0hO1OFsmFd0wAtHPO4QRE4mbF35Bwkix/2djiHOAMJpEfAMYYLA+G0ErDWBNPfdn+Q/jXd/wEPv6jP4M3XX0Dyo0NZErLLRR3eTOuZ7EAKs/x0MlH8LePH0dGCsbaOmncTfhBb9jaxWFPweg3AoBi5mFlzfdtbG6hMkZ9Ze0RgC1UwxnGHaB81NK0+UQxTvdBv/C+tSxjHCM9qWIJEsm9X/+jDn8pHlQphTIj/NtP3YfH1k6hyHIo5bJ0ZovxbApjLfYPFoDprK2zCXbFbf9MQEYK21tb+JvHHoYicjsM9olArwBIbU0rWJjvO36ch+rMmc1ri7y4aDwe88SU6vjmmtA8rv81HQun8AMnWkTR9gdnzY2HZJEcQeQV6cNzuiLUgJjEwrAm6EEf7/nIb+DKN92Bt/zq+/CVb3wtHtsvCmil8PCpE8KEURpiMdDSAhLXcpApjp89BWaXX7DMrnfQfmE91WQy4V5RXFQMN69VVuGlRb8HZrZTU2J9OvaJUlM7UsEnCVhnWshQlIZqJK17A2sjrh2qfB5uekoI4C0shPJ/kykMD+7HqaHCB/7go3jOnd+P3/r9+0CkcOzRR/Fdb3kDfuX3P4piadnH8vVunofQRAspbmp9sg0bzY97Pj6XGoWAIfv9AgBeqojoeVVVgS2TMRaVtY0TNDWky/NTe+0luhn/hGr8RgTx3FyQkKj5JeOmQW46SZ8Jk1YwowLF/r1YftrFKAcaD589BQLwyQe+gD/+6hdghz1AKbAi4VSiNxfeJ420WESDxhqv/baGvZuOnGi+ZWKQMQxF9LwMzJeWsxksW2Lr0EQKAFpM1eSdaHFz5IXJDQNV4+6JfsX9SqJAgBpC9uEoc31ZbrgBZpGRh4ePiIYCaXaYjgKyvUvYf/5+/NyHPohfuvc/Y/SMy1BqH6U14W6R0Ln9z3FncsOasHV5RwIAtlwTt62oCADLsgIDl2YgrJZlBTDIsk13udj9FO11yItZIIihvuI0iBsYLdWVjGg4IpZj/YIlgmaf2dpU/eM9cUxxWPgMCoIjxsRaVMM+fvp3/iMeP3EC3FfIcwXKFdhaKCsFG6BtasObVhaTfG4EEf1wp/XtLpFSlAeZyoCA1Ywtj6xxW8k2Qqqw+hRDqJhU1FiyRY1wcsOJMtUQss+ByePvVmggpXcHshSBORLAdjA1sqBDHUiCtRaHVvbhikueja0zZ/HsCy+ByjN84fFvYKOaeoUIWTi3FEx+Fp8D7HKYACpyo5gkpU7zojVx69aALY+yJKiMJoKjViNqY5KViCiCnbCsqiMKDq5U3mg02C2zEhDJeL/MjdJjQ7FEaZI4VThNCpPNM3jVc2/E+1/xw8lDX/fP34E/+8ZXMRgMYahWtmQnsLh/iVF1CLrem7y7400WhQOUQpksfDgwlxPzDMuAJlFrFcJgn/ESA2xElBRsP4nQzkHD0im7c1iJDIFsqGpRDUVHMBCxHMkdChZD2mmFoVWwzKhMFWu7Q0PArAQNgixsrVhRwCRMb3heWxs7+TmnCRs1c4vEFFFdKhUrouobl4GLeMhQXRLwfY2/OxMU0WwZIFlyx0eHXOPz4SAVSoJcXyuWaUWVjBp2mWM0leYn8UfLWOkNoIhcyRSuQLSU97wAqOWApTCJEw3pxIZkgMHzTA41nABzK17PJBAWnSI7TQyIJHMKmpGkarB1wiZK8VLvPFjWg22tLyR8QNzptsFmCFUssei+wNhw8vV1yH+wZ2FJJFLu+OXRApK4F9IH+WMt0kTQLzbJndyMxJLIhWrHydJ5NvyXv0oms0pq5TluEZQFLBNIhYJ3gGwdVB13gzxHx7liMuOjrRBbs6iCCWmKXeERoriDhL1uXIytBaCwZzhq+ZA9w4WEwcHNDDjJAGtyQKhjM7WSFbSTYE7AyvZOTY/NgvgpieaFZsn6k6G6sBIL7jbCD133IqOXmg0htASAso4qwsHGh+BK3rwnfnDIO0JGLpx9VAQGlnrDmH3HHdAfAcambpO5C3nzfpDrSC4xIympILH30uaLvKeZKwWLknEKtNdmIprAOq4nXzKJ0QdJja2z2xD3c8NUSHvvHC6gfLgZtUtERE6gVNdyRfgUzQBzpAlFxgUTFvuDlh4s9weAEXlKzMo5oRQlAZBUgtbO4XZxjevMQnVpvkAXmBlZzdkRBWrLgBbxnY9KyEcOYKoLJiJj44TwxkkEhDQAghJ8njqAF2ikj7fhIyMIiEACkNF8emFay8iUxoJYgCCc5cFIxO5+ESXMACtYeyKEaQiS5igXibSOOPUx3IAaQ2CTSc/A5Gxobc9JOJzgVAmxRM8kCjPigpKEJbJWCB5QskPCzxSYC7WcyHLKNQpmyJsr28BimC36WYZRb5DUbgBgeThy92prPpGEQGKQIch5ymfW3AjBE0tLnGwBYm4RtlgWpIXZyyRWEStYUfvYc3KodqAB0+eQp4ebpiTsUjw/NmYW2syNLc0MZoosN2Kfm8S8QCGsUJeZMNaiXxQY9fqyCAoAWIoLYGV12+c/QjEEUSuJbBpJ4ByeYjdRm+rCjtxQWWfqHLazj8Ed+0HAxl7wnKCS3ImLcFecDk5ALmcvkVASSXB4yCNg1sekdd4koiOO1EAM8gEGRdEK+Rb6QwDKKQChFf8jEgeaQm+RKhvMCqHZ1Nwdqc1vuoWsK1lgQYBNBU+JQ44YTiscaxdSEiJtA9sXCW50uMSU7IxIxvP2gYOqWkQuqALAxmLUL9DPi1YRZ7E/QKYyt7s9dsUsntEKrlg0UQ2Ec15YyQwoNbc6PK90mTX3ClubbOnIuySBj5CrTXITpeykZbQLRBrk8XRuVB6t3wnue60VjLHeHFItfElFJ4BYwbDj9aOqMNQFsixrhaGjXh+FzjG11mfItSWtNTtN1AIoiKAQEYKmJMOvQ/d2KrxT3Vg1FzEQjsIiBIcFyx4FDCc0PgsOVHB/HxYpL98yYBgwFtoX0Tc21zGblTWyaC2IPURsGdoTuzY31x2PJzgvcX0yFjkpzKzB9nirjkONwULe84dLOw8Me30MsgzWGOezkixcgoAsHDTiNeUOjuQQblahatPD1CX8tPatJLvAmVqOySKFFNyKsMB/zzYIzwmYrAUZA7LGfW8tYCyoMqDKIoPC1mQbW9vbeOM1N+Db9h3GdLztwlELdw4AWaaxubUBmlZ463Xfi4ODJczK0pspV4dVvta8efoUVvUAb3/pa9DPC0cTsdY5W8HCDl/DoodBVoA9Y6KGNyTPNEmGk92ZwNQs2Rm1L2CJrVnuMMvpoilmaoW6walZ1Jx7NCjhclGY2VWIwoawvrYAQGmNyhpsnDqJq5YP4uO3vw2//r1vxL7eCHZWQhl3rkwpTMoZNs6s4cZLrsKf/ugv4P3f83ooy+DKRDiiUBrjyRjj7S3ccc2L8fk3/xLe9p23Yro9BUEBll2838He7BcFhnnhsuFWybTe4SShGK4LSJL+jmaq0yBQBZ+VeBFqO+mMWhX8AAtbUaQIkLOPxkOIRo2EiDmStZRySOTW9iaWdR8/c8Pt+KnrX4lBUcAyo5zOHEVAEUzF2Di7hkNLq/i5l/8Q3nDtjQCAM9ubqLbG3lYSyqrC5vYZXHnoqXjvTa/DTVdcAwD46vFvAFtjYM8CwIzlwbARC7in1FpjoegBxjTKjpI4gPg75rQ2QZSG0V0RD0GwwNFFcE1/k3ELK6iBLlmmYwHuEVgWFTwn39+Pz0S3xmNwWeLVz3oB7nrZ7bj8vAsAMEpTIdcZMJ5BQ2G9mkJNZviRq2/Az9/8gziwtAJjLYiAQmfQ1gF1W+NNLCDDT994B95+46vRzwuUpoJWGoXOQMYApWM67BkttrJ/Z7oUFnoDjwc1Gz44ZujgdnwqCWBdhRbuypA72cVptJLJOI3lVrOuBMeNkFeW2QkCxohAhcX4zClcuu8Q7r7pB3HbVS8EAFTWQCsF7UO1ajaDefxxXHv1C3H3d9+B6596RUykgo0HA9tVCbN5Ft/7nO/EP731H+CZB4/E47TS7lhFoCwDrPM5yxIJbSDFi/0BEJwwy8a9RtgpcKkIc3MTmuB2ZSwVTkcTk/icuIajA/GWg5PV3v7HMiIJFkT7vEQMqxgFKbz5+lfjnS95FVYGI1hf8QpUwGCqVnpD/Pwr3oCfvvl2aK2j4LVScYuXpsLFwxW87zVvwOue/+J6IcktZCQQG4vJeAI1KMDbUwxVPpcmuNwfOkgaqdOt+WecJo0SVmCkFImE1MU70Xvb28X/nCGUFrkuinhPKhyZqPGGZIxra+n4uArjM2fw3lvfgLe86FavpQZa6TTuJedDfvPH3oFFb6sN27gzZCPcsNfHp975Pgx7/Rq8EucLvbxHVs/H537ml0F5BjMrcfHqfmfzxTmD3JaHDpImmwYWJApHLuBx1RlKEFIBlQsTBj6XhmtGWj5r1APqao9AC0XjQ90c0S7VxfNvz7AnG3hWsnW2vrN1h7A4GDqtVwRNqvO4PMuQZ1k8Ts15zF5e4JqLL+u8TvPL1QRERmsbppSbzDJKSQiiPsDzeNHURUehdqGYCVmnsYzJWF044B3oFrE0VxlUZenMiOVWKl43VLhFDRoa0c3ONh+eu0ASYwqmLuwMEsijtNRLw2GseYTaQQrHS/ZV2nWZsMC4vQQ0B4nZySxl3CAdydpw7MMVZ+YGn55jDdS3mTZpisww3pxpVfcUk2cXB+lLITt+kvsb5X0CxfTDhraf2EkJhMWkzghE9GRiZTiK7anMBIUaV2KZdCW0lwatBm06ZVRWahT8ZSMK0xwsiFO4FOyqOeQxoBjnUFoOTDYDNwg6XJuBTOtO3ZU2uuknQLqlNK7VQJ+TqZn3tTgYxURSNYozkVLTxMFEwaY9LkHA+SSQINnowfMJQ1nLkgUY2NYcIUWuZSgyFymFZ6lpK0UWurG9hT//ygOwxuDpF12Ciw5cEKOrzz74ANY3zmLP8gqe/8wrYZmhiPDQw9/E1x/+JnSW4QXPeg6GfYftr22s4wtffRCwFs+45FIcPv+AMG270fLdf5YGI6S8hya1xQpqSpJJ+GCFO6knbQrouSmFalG0QzEm9uNabxI8TOz/OfyHa5aBbdDG/QN87ZHjeNk77sTLf/J1+MiffCqGkgDhRz5wF17+47fjzf/m/e5zUwEAfuMT9+FlP/YDuPGdb8Jja6fizX7563+Pl73lH+Jld96B3/vzP4n5wDm1RXiBLA6GrsE8mD9ZZ/emh7iBDXkl40ZnpKwLUKc/5l2bN7Iup9ekZAQbH7slUypnkhk3r6ezDMPDBzHdWkAxHKTm4Px90E+9CAvn70vUqbcwgrr4MJZXVqGEmdJ5Bn3kIHg2QTHoN11x3QHZICfIUHhxMASU9r6kYfcttwpLbmebxmCQlKbPksDQoEHPw6GDXLNkhAwLBK9BwSNRL0VszLBi+QOtoB2d2n4OQwPXNywRlyyDGfVhGz6CiWBHfdhejiaXjPsFrO5CBOb7Grkgi4MBMp3BGuuz7Qb0mXCMgulBzahLiJHUbDtpXI0xf3pJsgNINLxxsvVkwlVX/JEwJiL7bF7VgSjdprW37WJIJXMc5kuUElN37LFH8bZfeR8o074RnFCNJziw9zz8s7e+HUorn9wN0FMa28ZA6SyZsJJ0RPpKTZy2EqtoARXgjrtrCL4R9VBHK1PWbEazsjgui8xMKQspcquogRp2NPwEH9HKCkWdofkgc0p/0kTKBVjbXMdvf/I+oF8A2oek6xs4cOBCvO8tbxNFmR76OsOWrRDLb42aQFKStDU9pjk0SuajsjFF8qyoo1izow+AuCgjhFYpZ14w/UXRvLvmSx5KVsa2kmdYzw+itqYobkYiiKPE2LbbVrIsQ+8pR0DDfsxHZtvb2Lf3QHL+ftHDMC9wajIFskzQJWuysWP8mVbIyQn4uAMxYgeT0zICzYa4uujgIhz2tEFwSvBlMcWE5/R5haRqPB7Djsc++qkXbzqdwk7GmJVl8jduXs8Y09ksFQAzzHQGOxm76lfjESsCjCIYBVQKqBTBNOxEvygw7PUBa2voOZnQFYSf1gFkaZG5NX9NiPlccxL2WFAgncp+AF+jbc5241hxSKZGgMk3aHSsdJFluHjffkwXl1ow8YWr5+Pk+gU4OFpOFmbPwiIO7z+ExcEStHCsRZbhwtUDsKbEYgfknIxHI2pphGWG1tr97Wlbs0Ci+fH0aE5LjizhZ181q30aJ2hay5oQdnHCJFhxqEuNZD3wpuAEHNuLkFajG9RCiv7VOb3LDl2IB3/pgwDDRykco5Wjb/3ZCEMDjNwzGf7Rza/Cnd/9CjAYvbzm93zbUy/H37z/PwBEyH1omSVoazCbNQQgd0qo2C0ORkBV1QwLCjU36yI7UfWy0icIYhljzjyLFKNPWOdzKmKpIOuigo1sAYrcn66mnNhogKw5P87DCv286LzFIsu7HZPWnSGlVgq66O1iajktlnfQtVcGQ2QGyJRy/cKsQL7t1LE7uAFMIu306RjSIededPTVzvUFWVKOFP+sRayLEkk6eAOfIULFjI2NM8DpU85ut/FKMV6mETMwN8aQIYlumgs67/OQw9RRiU1AtYQlUVWoTj6OqtDQvUHt68J9+g5N5nT0pWNuUR3QMTpIu/O8wE5REHczG6M/prSLJGDZRIRyNsOR5VW8/ZVvQDmd4oWXPwtlVYHBqAy3zSF1wLIxlwCoFU93YOsCdbEeVKusqRnPwUUZt1MrY1ymbC2YK9x5y2vw4quuwYnpGHd/5D81pi5QPZkxItA+47UqKfFys15MTWJWKlXuXACmjtRV9nKlBQgWCQVpgp3OsL8Y4c4bbsX/lS9vqfYtLoON4yOxIihf5cuyDD3PE838sTc+9wW48bkvwNZkgrs/9BvgIgOR8rxQ2+h1a4R3YXFQT2xpeWFCZ71gVzTUnd842oZOO0EC3CqhcTYMpTIcO30C7/p3/wpcVtBax0b0HQsUvFPEzK05ztJXJW3KvrDz+GTLZbu+y9IyQHmGE2fX8O5f+2WQH7Ck8wyGLdhYnBpv1dm475NOEi5blxFZFmmazYEITeqUKGj3zp2biKWsLzQdDZO/iCAfsYXOMjxy9jTu/q1fBWaVw1eTcSjcQc3gnTMY3uG4OVg8FobQB86rKYxgKK1xcnMDd/37fwnMyrTj3AIY9kEHzosVugQXSviilJTtmHeObHYsUQLdUAT7KKPQeWQCiCofklY+Zlgxyinv96AvvijG0ElhAt2Fmi6Zp1zLDufZWBwS4SIToZKjEjx2r4sC+ikX1nCyrXt1WRGqZqgkhF8379VzUgG4qC4Z3kq7KfrcZ87CtCsLRpFlWB0tYe4IE5GYkZj9Q1q5B2HVLmGJbkvi7paf7ro0JSaJkc5sUKCkVssJYkuR40Sa3Jw4phaVkNFoQwpsiNDAHRIzEqPNFGH/yp40FqCOQvk5VimiW2cwejrD0847mHA+W9rHgpnKzVE01EpaYpegxS4tm+3LSOHLAasUeZzctk627nMjtgLnEXT4OLFRQBGRe2vF7DVbh4F+BgWyHJcdPAxrOaKu52Bp5j6jCi2mCm5+5zWHLgZI1wOJxFw0FkKVeAi3kFBu29SGReKEhMFx1rMchCFZekHwykpiQtpsF5Mga6I5DCxuGGnXU9y/dqw2tkdFSMJrvgLBGoPR0gqecfAIZqaK2T5a4fO5CN9dJwsTC7XSmMxmuOqCi3D+yipOnH4cKs/dgbZrbpvQohZNbpfYSy5os2rEnKCsLPt0uTE+rIPhLJslUp5PmFfRSJxEVuUKMN27lIhAkymuedalOLx3FaU1GKrCIb1PQPel8L1F8ztAKVRscP7CMl7+jKvBs5k7sbVJb0DcDUJb2dNIwjZv/058Zv2Dhhg71mZtDCEpNP1ZEgy2wFiuWygp7Awr+hbkOBmLZGFSpFcIP/QjC+Gno8q8P1IKr7jmhX4GhRM8zS8It5gjNvALRWuvCuPYFTn+5syU+IGrX4iV1f0wZQnFKk4wqYXG6csUrOyUmfOPBTQQhW3jXAoKs/6DLwl/AxawgK3nCLYaRqQisKidcFKmoIRAYFOoQXCBZHKliGAm2/i2K67Ci6+4CuOyRKYzP6i2uQjzompKOac1VkYgUlBKIcs0KjCesmcVd37Hy2HL0vfJUkpglfN+xJsqyPp/kvAaPyP/PdcLGhdToIxxJ9VD8Si2EFESACQ+AwK7QXpcUmiS/V9W2vv2JN0ITdgK+WCIn7rp+5BrDa1UJIbFCcE7CN+GmVzcSUsJE88VtNLoZwW2qxK3XfXtuOnq78BsvAmNVDiyNywKKOntCQvTYfdZTlARAodNd1Vjwdl7VLZyR3By7lYsH+dMyAiids7EvpVqDpYfWhHtbIo33/JaXHnhJZhVBrmfSaqI2qMvO20+13rRKHVncSy0UlBaQ2uNIs8xmU7wrhtfifXxFv70S59DPhjBkutubHbVpJMDCfPn+dZFEu6K/UFihCWjxYKVxC/m5HwpKsmJvJOZNnH8TLMZjJImFqUcd6jaHuOHbnkV7rj2RdiezbDgJ/Nqpf0uOJdQuqtW4Ha0olhrdTsg0xmKLIfWGbIsw13fcztuuuZFKGczmKpCRroewhcKNDbYbWrkBs1/3H1nQdtN7Vg5aHsABkNjoOzcbE0+rI9L7HwYcRCcfizSUFpUYhduakUwsykAxpteeTt+/CW3YFKW6BcFMp05vEuYoJ0WIPmpY7Ycra1vsWWGMQbGGJRlibKcYjKbYmvi6rIZCPc++Bf49T/+bzh54jEgy5DleZwHzedUgKbOQkXEVbgNujULLfNC1oQWyY3d2WgAT+oRlE6FNJbBsylgLZ52yaX4yZtehRdccjkmVYVhf4BBr4+iKFDkYSGUf4lRG3xmkUDWKXyzt9UvAPssz1qDyhiU5QzT2RST6RTj6QST2RQDleGbp0/id754Pz71tw/gW2dOAFUphkp3gU/NIUgdVYuO3dAF53bD7B1ZHTXm/3TtFMQ0VLSgEpAVeNr5B3Hz1S/AzVd/O5aGQ1TGYtgfoFf0UBQ9FHmOPM+dIyZVv/BNvKEjjHhosVE62pbo9NktS+6VGjBsYYxBVVWYlTO3ENMZprMZtmcTwFoUSuHU1ia+/MgxPPjIMXz95GM4vbWJ0pSdfEzmXcgbDVY1NydQ7DQaoDW3s+PYBo9HBIQAu97h81f24NIDh3Dl4afgafsvwMJggJkxyHWGQa+PXlEgz53m51mOLKtf3yUHtbGfJsNy2hXmLIB73w3T2vr2hlK0YEwFZsAYhjEVqqpCWZUoyxlm5QyzssTUfw8GCs/ZLCuLmSkjb587Yalk+mcthMYHnXAWN7ZFp4/nueTAlBfFDeCMkCmFIsuRZxksLErj3jnT9wIv8gJFEQSfIdMaKjQHSu401b0SPIcvXb+Oj6G0AlvezCz4ZJ7lC1VVMUCkFIGhxRgV52i0Vsi0RpHlKI1bnMoYMDmqR3irBqOrEaE5rnjemzdJTOmixjgb2fzQhW/TEwKEZcRTskVlKuRZhkHPzZnIs7wWepZ3ON+EX+YRbk5Ktu3R+7HPlLXOqDSzkxkBD+V59pTphPwoUVdhIqGWShG00dC6QlZVyI2BMQWMMXF8QDJFXA6t6OjuPFfgNg7moxQKTx6HOsptO04yF+9hCiiAT6xcFOj+6SxDprMoeB0SsI52KQZ1ZXBzbsCxvPI8p7IsH8qY8XlFuMG/mNJPRPS8Hu2/94mayxMytwD+NSEBLbVJNwnPrT42g4K2mcEc79xxRjEClDoDMVHFE41xMQtV9QKQ72FWygnaCTyYHOWPVYKQ5YyqRVewwCI44XZ0QcRaabC1n8+stZ8cj8t3xqw49IEpVxYm0lFTtNUwysJqC8smviRNgm7g1AvIJkHaYaB4F/Vk5263eZrP7fJncxG5fveBIuVwfag4XkHFhfCLkzhcagGxOxcEOj9Uk8kYAD5Jx4/zsDfc+spg0L9oMpla/3YwMeUcCchl2YrR7b57xorm5nl0vKaStELNdrWM0fVCnY4miB2LnI0JsKDkVYZRsD6krHcE1SYK1HrRBncEEW2+KHVpl+33+2o8nnzDzJafmR06RNunz2x/bNjTbxmP2RK5naAoZSgwqTg7QqlQYVLJmLFEe3djQMxX/47xr0+AgNzVKMntF8OxeJueii8RIv/qG4oopwyaXOmWWoMC29ents+q233tcNRTk+nkY4cO0TYBwKmNjSsKVTxQlgbsXiTYsM82nf0mdkYyPaRrVMUOsBBxY0zlnL+t39xEuxDO0gw39rGwAMMk4YXSSlZ8703rd5ymHjTn2rSbqXRzaPI8w7S0Vx7ct/jlzL9i9csnTm/+zt49o1etndmqSFGWqA8ab9GLWBKlgNzuhqDDaHI31EBoj61/YiFU/QaM8DoUap+MOsw1daTpHDS/SZvZ6YbieLe4gNWelaXs9NrZjx48b+XLzKyzo0ePgpnp5MmNd21tTW/VWitjDCulSM5GSX26Smh44RWEnUSqlmWgRjZK6bZtfS83Y8ILF92yzZUSC6kaYqau17R12TBOwkybbEfefVJ6ciECM3OmNW1tbZcZ1LuYmY4ePRrq2O49wo+fXP/Z8/YtvufUma2SFPKuXLZ+uRu330MnJubyvK25A4w8L8Vq02J2yb06umvk2/eakdpOX7bT2XIjo+N2NEatyK5c3becP35i7T0XnL/354LMwwKEV7Th1Nntz6wsD69bO7NRKaWyJvxCHaRaNJO/c0RFeVezshuLq6m3Euv/P/+yTQCF58zqae2cdI9Za6uVlZVsfePsn563Z/lF4fRE5JhURFRTUSt8//Z4enxhNMqstYYEFTiZqyyE33zxw06kVDkUieZlajs1ODN141tPuvA7oHHCHAiEuo0tAcYaM1oYZdvb4+PK5t8fTu1lXo+tJCJ7FFCrq6Pj2+vbNxtTnVhYGGljTNUWUHrNEGnQjtEmNThBErTiOdlvV3mJO1HXJ1/4HTuRz73/FwCMsdXCwoKujDmxtb5+8+rq6PjRo1DhbdpzSqHhvfIbV44Gxe/2e8WRs2c2SyJk/sWMc7G0rr6Q1utHuvJg3qF2Q92jiRJ05UkSfKxi7jp7ZuckkF1cXq0sL+eT6eTYxub4liMH9j4QZNsoyrcISIaZ9YG9iw+c3d68bjKefmbfnoWciMgaY7oXnWo2H5IXqgrN59ZgjFZ9gtpFL2rudErfqHsO4xiemPBb5+1qGJ/fRG6tNUoRre5bzieTyWc2z2xfN0/4nQsgF+Hwvn3HPv5797707Nb4PUWRT/bsXdI+6a2Yxb3uNCqNuwJSSiEJ7BD6zHtWSsfqPxnCb79id+c0Q/yxa71hxp49K7ooisn6xtZ7PvHx+156+PC+Y/OEvyuZkZlVcBiPnt549kIvf7dhe9vSaEBbkxKT8QSedVm/6rkVcnamXnOjnKSkm4R4nFDYic8hETpH/IPFRLxzWixPsfOOVA/6fQxHPWysbzFpfXS6Of7FAwf2fslHlyRt/hNagKZfAIC1zc3nLA1GrzfW3Kq1vlTJwgS7N8R1vt/yybMUrfM9kdZo2nXZdk4yXN2g/sxYhjXmIdLqvs318W/u2bPwxabMdnuOc1115VfT+J9HAK4FcD2A5wO4FMAqgAU8KUbh/8kvBrAJ4CSAhwB8DsCnAXyWiLaC4P3uOKdBRv8Lp65F6SWZbCcAAAAASUVORK5CYII=" id="brand-logo" class="w-9 h-9 rounded-lg shadow-sm" alt="Biosis Laboratories logo" />
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 " style="background:#059669"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 9V4.5h2V9"/><path d="M3 20.5V11l4-2.2V11l4-2.2V11l4-2.2V20.5"/><path d="M2.5 20.5h19"/><path d="M6 16v2M9.5 16v2M13 16v2"/></svg></div>
         <div>
           <div class="font-bold text-slate-900 leading-tight tracking-tight">Biosis</div>
           <div class="text-[11px] text-slate-400 font-medium">Laboratories</div>
         </div>
+        <button onclick="toggleTheme()" data-tip="Toggle light / dark mode" class="ml-auto w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-500 hover:bg-slate-50 transition shrink-0"><svg class="theme-moon w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="theme-sun w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
       </div>
 
-      <nav class="flex-1 px-3 py-4 space-y-1"><button data-view="dashboard" data-tip="Home overview & alerts" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Dashboard</button><div class="nav-group">Core Registries</div><button data-view="products" data-tip="Your finished medicines & jobs" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>Product Catalog</button><button data-view="parties" data-tip="Suppliers & recipients" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>Party Directory</button><button data-view="composition" data-tip="Recipe / bill of materials" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 11h.01"/><path d="M11 15h.01"/><path d="M16 16h.01"/><path d="m2 16 20 6-6-20A20 20 0 0 0 2 16"/><path d="M5.71 17.11a17.04 17.04 0 0 1 11.4-11.4"/></svg>Product Composition</button><div class="nav-group">Inventory Control</div><button data-view="procurement" data-tip="Received / Used / Left + categories" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31"/><path d="M14 9.3V2"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/></svg>Raw Materials</button><div class="nav-group">Manufacturing Floor</div><button data-view="production" data-tip="Plan batches & explode materials" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h.01"/><path d="M13 18h.01"/></svg>Production Queue</button><div class="nav-group">Quality Assurance</div><button data-view="batches" data-tip="Manufacture, QC status & expiry" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Batches & QC</button><div class="nav-group">Sales & Billing</div><button data-view="billing" data-tip="Create invoices & challans" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>Invoicing Engine</button><button data-view="ledger" data-tip="Statements, payments & barters" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>Customer Ledger</button><div class="nav-group">Compliance</div><button data-view="audit" data-tip="Every change, audit-ready" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/></svg>Audit Log</button></nav>
+      <nav class="flex-1 px-3 py-4 space-y-1"><button data-view="dashboard" data-tip="Home overview & alerts" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Dashboard</button><div class="nav-group">Core Registries</div><button data-view="products" data-tip="Your finished medicines & jobs" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>Product Catalog</button><button data-view="parties" data-tip="Suppliers & recipients" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>Party Directory</button><button data-view="composition" data-tip="Recipe / bill of materials" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 11h.01"/><path d="M11 15h.01"/><path d="M16 16h.01"/><path d="m2 16 20 6-6-20A20 20 0 0 0 2 16"/><path d="M5.71 17.11a17.04 17.04 0 0 1 11.4-11.4"/></svg>Product Composition</button><div class="nav-group">Inventory Control</div><button data-view="procurement" data-tip="Received / Used / Left + categories" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31"/><path d="M14 9.3V2"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/></svg>Raw Materials</button><div class="nav-group">Manufacturing Floor</div><button data-view="production" data-tip="Plan batches & explode materials" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h.01"/><path d="M13 18h.01"/></svg>Production Queue</button><div class="nav-group">Quality Assurance</div><button data-view="batches" data-tip="Manufacture, QC status & expiry" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Batches & QC</button><div class="nav-group">Sales & Billing</div><button data-view="billing" data-tip="Create invoices & challans" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>Invoicing Engine</button>
+        <button data-view="challan" data-tip="Delivery notes: create & look up" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a1 1 0 0 0-1-1H2v13"/><path d="M14 9h5l3 3v5a1 1 0 0 1-1 1h-2"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/><path d="M9 18h6"/></svg>Delivery Challan</button><button data-view="ledger" data-tip="Statements, payments & barters" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>Customer Ledger</button><div class="nav-group">Compliance</div><button data-view="audit" data-tip="Every change, audit-ready" class="nav-item w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition"><svg class="nav-ico w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/></svg>Audit Log</button></nav>
 
       <div class="px-4 py-3 border-t border-slate-200">
         <div class="flex items-center gap-2 text-xs text-slate-400">
@@ -156,7 +205,7 @@
         <!-- ==================== 1. DASHBOARD ==================== -->
         <section id="view-dashboard" class="view active">
           <div class="flex items-center gap-4 mb-6">
-            <img id="dash-logo" class="w-16 h-16 rounded-2xl shadow-sm" alt="Biosis Laboratories" />
+            <div class="w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 " style="background:#059669"><svg class="w-9 h-9" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 9V4.5h2V9"/><path d="M3 20.5V11l4-2.2V11l4-2.2V11l4-2.2V20.5"/><path d="M2.5 20.5h19"/><path d="M6 16v2M9.5 16v2M13 16v2"/></svg></div>
             <div>
               <div class="text-2xl font-bold text-slate-900 tracking-tight leading-tight">Biosis Laboratories</div>
               <div class="text-sm text-slate-400">Factory, Inventory &amp; Compliance Suite</div>
@@ -164,31 +213,31 @@
           </div>
           <div id="dash-expiry-banner" class="mb-4"></div>
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-            <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <div class="card-lavender rounded-xl shadow-sm p-5">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-slate-400 uppercase tracking-wide">Products</span>
+                <span class="text-xs font-medium text-slate-500 uppercase tracking-wide">Products</span>
                 <span class="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
               </div>
               <div id="m-products" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
             </div>
-            <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <div class="card-lavender rounded-xl shadow-sm p-5">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-slate-400 uppercase tracking-wide">Parties</span>
+                <span class="text-xs font-medium text-slate-500 uppercase tracking-wide">Parties</span>
                 <span class="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></span>
               </div>
               <div id="m-parties" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
             </div>
-            <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <div class="card-coral rounded-xl shadow-sm p-5">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-slate-400 uppercase tracking-wide">Outstanding</span>
+                <span class="text-xs font-medium text-slate-500 uppercase tracking-wide">Outstanding</span>
                 <span class="w-8 h-8 rounded-lg bg-teal-50 flex items-center justify-center text-teal-600"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></span>
               </div>
               <div id="m-receivable" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
               <div class="text-xs text-slate-400 mt-1">Total receivable across parties</div>
             </div>
-            <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <div class="card-mint rounded-xl shadow-sm p-5">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-slate-400 uppercase tracking-wide">Low-Stock Alerts</span>
+                <span class="text-xs font-medium text-slate-600 uppercase tracking-wide">Low-Stock Alerts</span>
                 <span class="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
               </div>
               <div id="m-lowstock" class="mt-3 text-3xl font-bold text-slate-900 tnum">—</div>
@@ -638,6 +687,54 @@
           <div id="trace-panel" class="mt-6"></div>
         </section>
 
+        <!-- ==================== DELIVERY CHALLAN ==================== -->
+        <section id="view-challan" class="view">
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+            <div class="xl:col-span-2 no-print space-y-6">
+              <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+                <div class="px-5 py-4 border-b border-slate-100"><h2 class="font-semibold text-slate-900">Look up a Challan</h2><p class="text-xs text-slate-400 mt-0.5">Enter a challan (receipt) number to pull its full manifest.</p></div>
+                <div class="p-5 flex items-end gap-2">
+                  <div class="flex-1"><label class="lbl">Challan No.</label><input id="challan-lookup" type="number" min="1" class="input w-full tnum" placeholder="e.g. 1" data-tip="Historic challan / receipt number"></div>
+                  <button onclick="lookupChallan()" class="btn-primary" data-tip="Search the challan registry">Search</button>
+                </div>
+              </div>
+              <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap"><h2 class="font-semibold text-slate-900">New Delivery Challan</h2><span class="text-xs text-slate-400">Receipt # &amp; date auto-generated on save</span></div>
+                <div class="p-5 space-y-4">
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div><label class="lbl">Consignee / Party</label><select id="ch-party" class="input w-full" onchange="chPartyPick()" data-tip="Pick a party, or leave blank and type below"><option value="">— none / type below —</option></select></div>
+                    <div><label class="lbl">Consignee (free text)</label><input id="ch-consignee" class="input w-full" placeholder="e.g. Al-Shifa Medical Store" data-tip="Free-text name; overrides the picked party"></div>
+                  </div>
+                  <input id="ch-address" class="input w-full" placeholder="Delivery address" data-tip="Where the goods are going">
+                  <div class="grid grid-cols-3 gap-3">
+                    <div><label class="lbl">Bilty No.</label><input id="ch-bilty" class="input w-full" data-tip="Transport bilty number"></div>
+                    <div><label class="lbl">Packs</label><input id="ch-packs" class="input w-full" data-tip="Number of packs"></div>
+                    <div><label class="lbl">Shipper</label><input id="ch-shipper" class="input w-full" placeholder="6x224" data-tip="Shipper marks"></div>
+                  </div>
+                  <div class="rounded-lg border border-slate-200">
+                    <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wide">Add line — choose from your lists OR type anything</div>
+                    <div class="p-4 grid grid-cols-2 md:grid-cols-12 gap-3 items-end">
+                      <div class="md:col-span-6"><label class="lbl">Item / Description</label><input id="ch-desc" list="item-names" class="input w-full" placeholder="e.g. foil film rolls" data-tip="Pick a product/material or type free text"></div>
+                      <div class="md:col-span-2"><label class="lbl">Qty</label><input id="ch-qty" type="number" step="0.01" class="input w-full tnum" data-tip="Optional quantity"></div>
+                      <div class="md:col-span-2"><label class="lbl">Unit</label><input id="ch-unit" list="pack-units" class="input w-full" data-tip="Optional unit"></div>
+                      <div class="md:col-span-2"><button type="button" onclick="addChallanLine()" class="btn-outline w-full justify-center">+ Add</button></div>
+                    </div>
+                  </div>
+                  <div class="overflow-x-auto rounded-lg border border-slate-200">
+                    <table class="w-full text-sm"><thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-200 bg-slate-50"><th class="px-4 py-2.5 font-medium">Item / Description</th><th class="px-4 py-2.5 font-medium text-right">Qty</th><th class="px-4 py-2.5 font-medium">Unit</th><th class="px-2 py-2.5"></th></tr></thead><tbody id="ch-lines" class="divide-y divide-slate-100"></tbody></table>
+                  </div>
+                  <div class="flex justify-end"><button onclick="createChallan()" class="btn-primary" data-tip="Generate the challan with an auto receipt number & today's date">Create Challan</button></div>
+                </div>
+              </div>
+            </div>
+            <div class="xl:col-span-1">
+              <div id="challan-doc" class="print-area bg-white rounded-xl border border-slate-200 shadow-sm p-6 min-h-[300px]">
+                <div class="flex flex-col items-center justify-center text-center text-slate-300 py-16"><p class="text-sm font-medium">Create or look up a challan to see it here</p></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- ==================== 5. LEDGER ==================== -->
         <section id="view-ledger" class="view">
           <div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6 no-print">
@@ -703,7 +800,7 @@
   <div id="about-modal" class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4" onclick="if(event.target===this)closeAbout()">
     <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-8 text-center relative">
       <button onclick="closeAbout()" class="absolute top-3 right-3 text-slate-300 hover:text-slate-500 text-xl leading-none">&times;</button>
-      <img id="about-logo" class="w-14 h-14 rounded-2xl mx-auto shadow-sm" alt="Biosis Laboratories" />
+      <div class="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 mx-auto" style="background:#059669"><svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 9V4.5h2V9"/><path d="M3 20.5V11l4-2.2V11l4-2.2V11l4-2.2V20.5"/><path d="M2.5 20.5h19"/><path d="M6 16v2M9.5 16v2M13 16v2"/></svg></div>
       <div class="mt-4 text-lg font-bold text-slate-900 tracking-tight">Biosis Laboratories ERP</div>
       <div class="text-xs text-slate-400 mt-1">Offline Factory, Inventory &amp; Compliance Suite &middot; v2.0</div>
       <div class="my-6 h-px bg-gradient-to-r from-transparent via-slate-200 to-transparent"></div>
@@ -737,6 +834,8 @@
       <div id="trace-body"></div>
     </div>
   </div>
+
+  <datalist id="item-names"></datalist>
 
   <!-- Toasts -->
   <div id="toasts" class="fixed top-5 right-5 z-50 space-y-2 w-80"></div>
@@ -806,6 +905,7 @@
       production: ['Production Planning', 'Bill of materials & batch forecasting'],
       batches: ['Batches & QC', 'Manufacture, quality control & expiry'],
       billing: ['Invoicing Engine', 'Create invoices & delivery challans'],
+      challan: ['Delivery Challan', 'Create & look up delivery notes'],
       ledger: ['Customer Ledger', 'Statements, payments & barters'],
       audit: ['Audit Log', 'DRAP/GMP audit-ready activity trail'],
     };
@@ -828,6 +928,7 @@
       production: loadProduction,
       batches: loadBatches,
       billing: loadBillingSelects,
+      challan: loadChallan,
       ledger: loadLedgerParties,
       audit: loadAudit,
     };
@@ -1766,6 +1867,94 @@
     // enlarge dashboard logo (reuse the sidebar logo) + close modals on Escape
     (function () { const b = document.querySelector('#brand-logo'), d = document.querySelector('#dash-logo'); if (b && d) d.src = b.src; })();
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeEdit(); closeTrace(); } });
+
+
+    // ================= DUAL THEME =================
+    function applyTheme(t){ const dark = (t === 'dark'); document.documentElement.classList.toggle('dark', dark); try { localStorage.setItem('biosis-theme', dark ? 'dark' : 'light'); } catch (e) {} }
+    function toggleTheme(){ applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark'); }
+    (function(){ let t = 'light'; try { t = localStorage.getItem('biosis-theme') || 'light'; } catch (e) {} applyTheme(t); })();
+
+    // ================= DELIVERY CHALLAN =================
+    state.chLines = [];
+    async function loadChallan(){
+      try {
+        if (!state.products.length) state.products = await api('/products');
+        if (!state.materials.length) state.materials = await api('/procurement');
+        if (!state.parties.length) state.parties = await api('/parties');
+      } catch (e) {}
+      const psel = $('#ch-party');
+      if (psel) psel.innerHTML = '<option value="">— none / type below —</option>' +
+        state.parties.map(p => `<option value="${esc(p.party_code)}">${esc(p.party_name)} (${esc(p.party_code)})</option>`).join('');
+      const dl = $('#item-names');
+      if (dl) dl.innerHTML = [...state.products.map(p => p.product_name), ...state.materials.map(m => m.material_name)]
+        .map(n => `<option value="${esc(n)}">`).join('');
+      renderChallanLines();
+    }
+    function chPartyPick(){
+      const p = state.parties.find(x => x.party_code === $('#ch-party').value);
+      if (p) { if (!$('#ch-consignee').value) $('#ch-consignee').value = p.party_name; if (!$('#ch-address').value && p.city) $('#ch-address').value = p.city; }
+    }
+    function addChallanLine(){
+      const d = ($('#ch-desc').value || '').trim();
+      if (!d) return toast('Type or pick an item first', 'error');
+      const q = parseFloat($('#ch-qty').value);
+      state.chLines.push({ description: d, quantity: isNaN(q) ? null : q, unit: $('#ch-unit').value || null });
+      $('#ch-desc').value = ''; $('#ch-qty').value = ''; $('#ch-unit').value = '';
+      renderChallanLines();
+    }
+    function removeChallanLine(i){ state.chLines.splice(i, 1); renderChallanLines(); }
+    function renderChallanLines(){
+      $('#ch-lines').innerHTML = state.chLines.length ? state.chLines.map((l, i) => `
+        <tr><td class="px-4 py-2.5 text-slate-800">${esc(l.description)}</td>
+        <td class="px-4 py-2.5 text-right tnum">${l.quantity != null ? fmt(l.quantity) : '—'}</td>
+        <td class="px-4 py-2.5 text-slate-500">${esc(l.unit || '—')}</td>
+        <td class="px-2 py-2.5 text-right"><button onclick="removeChallanLine(${i})" class="text-slate-300 hover:text-red-500">✕</button></td></tr>`).join('')
+        : emptyRow(4, 'No lines yet — add items above');
+    }
+    async function createChallan(){
+      if (!state.chLines.length) return toast('Add at least one line', 'error');
+      try {
+        const ch = await api('/challans', { method: 'POST', body: {
+          party_code: $('#ch-party').value || null, consignee: $('#ch-consignee').value || null,
+          address: $('#ch-address').value || null, bilty_no: $('#ch-bilty').value || null,
+          packs: $('#ch-packs').value || null, shipper: $('#ch-shipper').value || null,
+          items: state.chLines.map(l => ({ description: l.description, quantity: l.quantity, unit: l.unit })),
+        }});
+        toast(`Challan #${ch.challan_id} created`);
+        renderChallanDoc(ch);
+        state.chLines = []; renderChallanLines();
+        ['ch-consignee','ch-address','ch-bilty','ch-packs','ch-shipper'].forEach(id => { const el = $('#' + id); if (el) el.value = ''; });
+        $('#ch-party').value = '';
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function lookupChallan(){
+      const no = $('#challan-lookup').value;
+      if (!no) return toast('Enter a challan number', 'error');
+      try { renderChallanDoc(await api('/challans/' + encodeURIComponent(no))); }
+      catch (e) { toast(e.message || 'Challan not found', 'error'); }
+    }
+    function renderChallanDoc(ch){
+      const name = ch.party_name || ch.consignee || '—';
+      const log = [ch.bilty_no && ('Bilty ' + ch.bilty_no), ch.packs && (ch.packs + ' packs'), ch.shipper && ('Shipper ' + ch.shipper)].filter(Boolean).map(esc).join('  ·  ');
+      const rows = (ch.items || []).map(it => `<tr class="border-b border-slate-100"><td class="py-1.5 pr-2 text-slate-800">${esc(it.description)}</td><td class="py-1.5 text-right tnum">${it.quantity != null ? fmt(it.quantity) : '—'}</td><td class="py-1.5 pl-2 text-slate-500">${esc(it.unit || '')}</td></tr>`).join('');
+      $('#challan-doc').innerHTML = `
+        <div class="flex items-start justify-between mb-4">
+          <div><div class="text-base font-bold text-slate-900 leading-tight">Biosis Laboratories</div><div class="text-xs text-slate-400">Delivery Challan · Receipt #${ch.challan_id} · ${esc(ch.challan_date)}</div></div>
+          <div class="w-9 h-9 rounded-md flex items-center justify-center" style="background:#059669"><span class="text-white font-bold text-[11px] tracking-tight">DC</span></div>
+        </div>
+        <div class="text-sm mb-3"><div class="font-semibold text-slate-800">${esc(name)}</div><div class="text-xs text-slate-400">${ch.party_code ? 'Code ' + esc(ch.party_code) : ''}${ch.address ? ' · ' + esc(ch.address) : ''}</div></div>
+        ${log ? `<div class="text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-md px-2 py-1 mb-3">${log}</div>` : ''}
+        <table class="w-full text-xs mb-3"><thead><tr class="text-[10px] uppercase tracking-wide text-slate-400 border-b border-slate-200"><th class="text-left py-1.5">Item / Description</th><th class="text-right py-1.5">Qty</th><th class="text-left py-1.5 pl-2">Unit</th></tr></thead><tbody>${rows}</tbody></table>
+        ${signatureBlock()}
+        <div class="no-print grid grid-cols-2 gap-2 mt-5">
+          <button onclick="window.print()" class="btn-primary w-full justify-center gap-2" data-tip="Print this challan"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>Print</button>
+          <button onclick="exportChallan(${ch.challan_id})" class="btn-outline w-full justify-center gap-2" data-tip="Save as PDF"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>Download PDF</button>
+        </div>`;
+    }
+    async function exportChallan(id){
+      try { const res = await fetch('/export/challans/' + id + '/pdf'); if (!res.ok) throw new Error('Export failed'); await saveBlob('Challan_' + id + '.pdf', await res.blob()); }
+      catch (e) { toast(e.message, 'error'); }
+    }
 
     // ---- boot --------------------------------------------------------------
     async function checkConnection() {

@@ -641,3 +641,56 @@ def audit_xlsx(rows: List[dict]) -> bytes:
         ws.column_dimensions[chr(64 + i)].width = w
     ws.freeze_panes = "A5"
     return _xlsx_bytes(wb)
+
+
+# ---------------------------------------------------------------------------
+# DELIVERY CHALLAN  ->  PDF
+# ---------------------------------------------------------------------------
+def challan_pdf(doc: dict) -> bytes:
+    pdf = _new_pdf()
+    _brand_header(pdf, f"Delivery Challan   .   Receipt #{doc.get('challan_id', '-')}   .   {doc.get('challan_date', '')}")
+
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_text_color(*INK)
+    pdf.cell(0, 5, _s(doc.get("party_name") or doc.get("consignee") or "-"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(*MUTED)
+    if doc.get("party_code"):
+        pdf.cell(0, 5, _s("Code " + str(doc["party_code"])), new_x="LMARGIN", new_y="NEXT")
+    if doc.get("address"):
+        pdf.cell(0, 5, _s(doc["address"]), new_x="LMARGIN", new_y="NEXT")
+    bits = []
+    if doc.get("bilty_no"):
+        bits.append("Bilty " + _s(doc["bilty_no"]))
+    if doc.get("packs"):
+        bits.append(_s(doc["packs"]) + " packs")
+    if doc.get("shipper"):
+        bits.append("Shipper " + _s(doc["shipper"]))
+    if bits:
+        pdf.set_text_color(*(71, 85, 105))
+        pdf.cell(0, 5, _s("   .   ".join(bits)), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
+
+    widths = [100, 26, 26, 28]
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.set_fill_color(*HEADFILL)
+    pdf.set_text_color(*(71, 85, 105))
+    for w, t, al in zip(widths, ["Item / Description", "Qty", "Unit", "Remarks"], ["L", "R", "L", "L"]):
+        pdf.cell(w, 7, _s(t), align=al, fill=True)
+    pdf.ln(7)
+    pdf.set_text_color(*INK)
+    pdf.set_font("Helvetica", "", 9)
+    for it in (doc.get("items") or []):
+        pdf.cell(widths[0], 6, _s(it.get("description", ""))[:60], border="B")
+        pdf.cell(widths[1], 6, (_num(it["quantity"]) if it.get("quantity") is not None else "-"), border="B", align="R")
+        pdf.cell(widths[2], 6, _s(it.get("unit") or ""), border="B")
+        pdf.cell(widths[3], 6, _s(it.get("remarks") or "")[:18], border="B")
+        pdf.ln(6)
+    if doc.get("remarks"):
+        pdf.ln(3)
+        pdf.set_font("Helvetica", "", 8)
+        pdf.set_text_color(*MUTED)
+        pdf.multi_cell(0, 4, _s("Remarks: " + doc["remarks"]))
+
+    _signatures(pdf, "Authorized Signature", "Receiver Signature")
+    return bytes(pdf.output())

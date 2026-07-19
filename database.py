@@ -325,6 +325,38 @@ SCHEMA_STATEMENTS = [
     );
     """,
 
+    # -- DELIVERY CHALLANS (standalone shipping module) ---------------------
+    # Independent of invoicing. challan_id is the sequential auto Receipt Number;
+    # challan_date is stamped live. Consignee/party are optional free text.
+    """
+    CREATE TABLE IF NOT EXISTS challans (
+        challan_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+        challan_date TEXT NOT NULL DEFAULT (date('now', 'localtime')),
+        party_code   TEXT,
+        consignee    TEXT,
+        address      TEXT,
+        bilty_no     TEXT,
+        packs        TEXT,
+        shipper      TEXT,
+        remarks      TEXT,
+        created_at   TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+    """,
+
+    # Line items are HYBRID writable+choosable: description is FREE TEXT with no
+    # CHECK/foreign key, so arbitrary strings ("foil film rolls") persist cleanly.
+    """
+    CREATE TABLE IF NOT EXISTS challan_items (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        challan_id  INTEGER NOT NULL,
+        description TEXT NOT NULL,
+        quantity    REAL,
+        unit        TEXT,
+        remarks     TEXT,
+        FOREIGN KEY (challan_id) REFERENCES challans(challan_id) ON DELETE CASCADE
+    );
+    """,
+
     # Helpful indexes for the common lookups (ledger by party, items by invoice).
     "CREATE INDEX IF NOT EXISTS idx_ledger_party ON customer_ledger(party_code);",
     "CREATE INDEX IF NOT EXISTS idx_items_sr_no ON invoice_items(sr_no);",
@@ -333,6 +365,7 @@ SCHEMA_STATEMENTS = [
     "CREATE INDEX IF NOT EXISTS idx_batch_product ON product_batches(product_id, qc_status, expiry_date);",
     "CREATE INDEX IF NOT EXISTS idx_alloc_batch ON batch_allocations(batch_id);",
     "CREATE INDEX IF NOT EXISTS idx_alloc_sr ON batch_allocations(sr_no);",
+    "CREATE INDEX IF NOT EXISTS idx_challan_items ON challan_items(challan_id);",
 ]
 
 
