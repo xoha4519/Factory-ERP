@@ -162,6 +162,8 @@ def invoice_pdf(doc: dict) -> bytes:
         pdf.cell(widths[3], 6, _num(net), border="B", align="R")
         pdf.ln(6)
         sub = []
+        if it.get("reg_no"):
+            sub.append("Reg. No. " + _s(it["reg_no"]))
         if it.get("batch_number"):
             sub.append("Batch " + _s(it["batch_number"]))
         if it.get("expiry_date"):
@@ -686,6 +688,13 @@ def challan_pdf(doc: dict) -> bytes:
         pdf.cell(widths[2], 6, _s(it.get("unit") or ""), border="B")
         pdf.cell(widths[3], 6, _s(it.get("remarks") or "")[:18], border="B")
         pdf.ln(6)
+        if it.get("reg_no"):
+            pdf.set_font("Helvetica", "", 7)
+            pdf.set_text_color(*(148, 163, 184))
+            pdf.cell(widths[0], 4, _s("Reg. No. " + str(it["reg_no"])))
+            pdf.ln(4)
+            pdf.set_font("Helvetica", "", 9)
+            pdf.set_text_color(*INK)
     if doc.get("remarks"):
         pdf.ln(3)
         pdf.set_font("Helvetica", "", 8)

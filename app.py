@@ -114,6 +114,13 @@ class ProductIn(BaseModel):
     packing_unit: Optional[str] = None
     min_stock_alert_level: float = Field(0, ge=0)
     current_stock: float = Field(0, ge=0, description="Opening finished-goods stock")
+    # Pharma metadata + dynamic packaging
+    drap_reg_no: Optional[str] = ""
+    dosage_form: Optional[str] = ""
+    units_per_strip: float = Field(0, ge=0)
+    strips_per_box: float = Field(0, ge=0)
+    pack_size: float = Field(0, ge=0)
+    pack_metric: Optional[str] = ""
 
 
 class ProductUpdate(BaseModel):
@@ -121,6 +128,12 @@ class ProductUpdate(BaseModel):
     fixed_net_trade_price: Optional[float] = Field(None, ge=0)
     packing_unit: Optional[str] = None
     min_stock_alert_level: Optional[float] = Field(None, ge=0)
+    drap_reg_no: Optional[str] = None
+    dosage_form: Optional[str] = None
+    units_per_strip: Optional[float] = Field(None, ge=0)
+    strips_per_box: Optional[float] = Field(None, ge=0)
+    pack_size: Optional[float] = Field(None, ge=0)
+    pack_metric: Optional[str] = None
 
 
 class StockMovement(BaseModel):
@@ -238,6 +251,8 @@ def _audit(cur, action: str, entity: str = None, entity_id: str = None, detail: 
 _EFFECTIVE_STOCK_SQL = """
     SELECT p.product_id, p.product_name, p.fixed_net_trade_price, p.packing_unit,
            p.min_stock_alert_level, p.created_at,
+           p.drap_reg_no, p.dosage_form, p.units_per_strip, p.strips_per_box,
+           p.pack_size, p.pack_metric,
            CASE WHEN b.has_batch = 1 THEN COALESCE(s.sellable, 0) ELSE p.current_stock END AS current_stock,
            CASE WHEN b.has_batch = 1 THEN 1 ELSE 0 END AS batch_tracked
       FROM products p
@@ -336,9 +351,14 @@ def create_product(product: ProductIn):
     with get_connection() as conn:
         cur = conn.execute(
             "INSERT INTO products (product_name, fixed_net_trade_price, packing_unit, "
-            "min_stock_alert_level, current_stock) VALUES (?, ?, ?, ?, ?)",
+            "min_stock_alert_level, current_stock, drap_reg_no, dosage_form, "
+            "units_per_strip, strips_per_box, pack_size, pack_metric) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (product.product_name, product.fixed_net_trade_price, product.packing_unit,
-             product.min_stock_alert_level, product.current_stock),
+             product.min_stock_alert_level, product.current_stock,
+             (product.drap_reg_no or ""), (product.dosage_form or ""),
+             product.units_per_strip, product.strips_per_box,
+             product.pack_size, (product.pack_metric or "")),
         )
         product_id = cur.lastrowid
         _audit(conn, "PRODUCT_CREATE", "product", str(product_id), f"Created product {product.product_name}")
@@ -861,6 +881,7 @@ class InvoiceExportItem(BaseModel):
     rate: float
     batch_number: Optional[str] = None
     expiry_date: Optional[str] = None
+    reg_no: Optional[str] = None
 
 
 class InvoiceExport(BaseModel):
@@ -1370,7 +1391,17 @@ def _load_challan(cur, challan_id: int) -> dict:
     if c is None:
         raise HTTPException(status_code=404, detail=f"Challan #{challan_id} not found.")
     d = dict(c)
-    d["items"] = [dict(r) for r in cur.execute("SELECT * FROM challan_items WHERE challan_id = ? ORDER BY id", (challan_id,))]
+    items = [dict(r) for r in cur.execute("SELECT * FROM challan_items WHERE challan_id = ? ORDER BY id", (challan_id,))]
+    # Attach the DRAP Reg. No. when a free-text line matches a known product name.
+    for it in items:
+        it["reg_no"] = ""
+        prow = cur.execute(
+            "SELECT drap_reg_no FROM products WHERE product_name = ? AND drap_reg_no <> '' LIMIT 1",
+            (it.get("description") or "",),
+        ).fetchone()
+        if prow:
+            it["reg_no"] = prow["drap_reg_no"]
+    d["items"] = items
     d["party_name"] = None
     if d.get("party_code"):
         row = cur.execute("SELECT party_name FROM parties WHERE party_code = ?", (d["party_code"],)).fetchone()
@@ -1428,6 +1459,155 @@ def export_challan_pdf(challan_id: int):
         data = _load_challan(conn, challan_id)
     return Response(content=exports.challan_pdf(data), media_type="application/pdf",
                     headers=_attach(f"Challan_{challan_id}.pdf"))
+
+
+# ===========================================================================
+# GOODS RETURNS  (Sales & Purchase Returns -> adjusting Credit Note)
+# ===========================================================================
+class GoodsReturnItemIn(BaseModel):
+    product_id: int
+    quantity: float = Field(..., gt=0)
+    rate: Optional[float] = Field(None, ge=0)   # credit rate; falls back to invoice/catalogue price
+
+
+class GoodsReturnCreate(BaseModel):
+    party_code: str
+    ref_sr_no: Optional[int] = None
+    reason: Literal["Damaged/Quarantine", "Expired", "Customer Return"] = "Customer Return"
+    return_date: Optional[str] = None
+    remarks: Optional[str] = None
+    items: List[GoodsReturnItemIn]
+
+
+def _load_return(cur, return_id: int) -> dict:
+    r = cur.execute("SELECT * FROM goods_returns WHERE return_id = ?", (return_id,)).fetchone()
+    if r is None:
+        raise HTTPException(status_code=404, detail=f"Goods Return #{return_id} not found.")
+    d = dict(r)
+    d["items"] = [dict(x) for x in cur.execute(
+        "SELECT gi.*, p.product_name FROM goods_return_items gi "
+        "JOIN products p ON p.product_id = gi.product_id "
+        "WHERE gi.return_id = ? ORDER BY gi.id", (return_id,))]
+    prow = cur.execute("SELECT party_name FROM parties WHERE party_code = ?", (d["party_code"],)).fetchone()
+    d["party_name"] = prow["party_name"] if prow else None
+    return d
+
+
+@app.post("/returns", status_code=201, tags=["Returns"])
+def create_return(payload: GoodsReturnCreate):
+    """
+    Record a Goods Return as a single atomic transaction:
+      1. Validate the party (and optional source invoice).
+      2. Per line: credit rate = explicit rate, else the source invoice line's
+         rate, else the product's catalogue price. Net = quantity * rate.
+      3. Restock by REASON:
+           * Customer Return    -> back into SELLABLE stock (an Approved return
+             lot for batch-tracked products, else +current_stock).
+           * Damaged/Quarantine -> back into inventory but NON-sellable (a
+             Quarantine return lot; non-batch products are not restocked).
+           * Expired            -> written off (no stock change).
+      4. Post an adjusting CREDIT to the party's ledger for the total (reduces
+         what they owe). The ledger row is deliberately NOT linked to the source
+         invoice's ref_sr_no so voiding that invoice can't erase the return.
+    """
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="A return needs at least one line item.")
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        _require_party(cur, payload.party_code)
+        if payload.ref_sr_no is not None:
+            if cur.execute("SELECT 1 FROM invoices WHERE sr_no = ?", (payload.ref_sr_no,)).fetchone() is None:
+                raise HTTPException(status_code=404, detail=f"Invoice #{payload.ref_sr_no} not found.")
+
+        cur.execute(
+            "INSERT INTO goods_returns (return_date, party_code, ref_sr_no, reason, total_credit, remarks) "
+            "VALUES (COALESCE(?, date('now','localtime')), ?, ?, ?, 0, ?)",
+            (payload.return_date, payload.party_code, payload.ref_sr_no, payload.reason, payload.remarks),
+        )
+        return_id = cur.lastrowid
+
+        resalable = payload.reason == "Customer Return"
+        total = 0.0
+        for line in payload.items:
+            product = cur.execute(
+                "SELECT product_name, fixed_net_trade_price FROM products WHERE product_id = ?",
+                (line.product_id,),
+            ).fetchone()
+            if product is None:
+                raise HTTPException(status_code=404, detail=f"Product id {line.product_id} not found.")
+
+            # rate precedence: explicit -> source invoice line -> catalogue price
+            rate = None
+            if line.rate is not None:
+                rate = float(line.rate)
+            elif payload.ref_sr_no is not None:
+                inv_line = cur.execute(
+                    "SELECT rate FROM invoice_items WHERE sr_no = ? AND product_id = ? ORDER BY item_id LIMIT 1",
+                    (payload.ref_sr_no, line.product_id),
+                ).fetchone()
+                if inv_line is not None:
+                    rate = float(inv_line["rate"])
+            if rate is None:
+                rate = float(product["fixed_net_trade_price"])
+            net = round(line.quantity * rate, 2)
+            total += net
+
+            restocked = 0
+            if _uses_batches(cur, line.product_id):
+                if payload.reason != "Expired":
+                    qc = "Approved" if resalable else "Quarantine"
+                    cur.execute(
+                        "INSERT INTO product_batches (product_id, lot_number, manufacture_date, expiry_date, "
+                        "quantity_produced, quantity_remaining, qc_status, source) "
+                        "VALUES (?, ?, NULL, NULL, ?, ?, ?, 'Return')",
+                        (line.product_id, f"RET{return_id}-{line.product_id}", line.quantity, line.quantity, qc),
+                    )
+                    _sync_current_stock(cur, line.product_id)
+                    restocked = 1 if resalable else 0
+            else:
+                if resalable:
+                    cur.execute("UPDATE products SET current_stock = current_stock + ? WHERE product_id = ?",
+                                (line.quantity, line.product_id))
+                    restocked = 1
+
+            cur.execute(
+                "INSERT INTO goods_return_items (return_id, product_id, quantity, rate, net_amount, restocked) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (return_id, line.product_id, line.quantity, rate, net, restocked),
+            )
+
+        total = round(total, 2)
+        cur.execute("UPDATE goods_returns SET total_credit = ? WHERE return_id = ?", (total, return_id))
+        ref_txt = f" vs Invoice #{payload.ref_sr_no}" if payload.ref_sr_no else ""
+        cur.execute(
+            "INSERT INTO customer_ledger (party_code, description, debit, credit) VALUES (?, ?, 0, ?)",
+            (payload.party_code, f"[Goods Return #{return_id}] {payload.reason}{ref_txt}", total),
+        )
+        _audit(cur, "GOODS_RETURN", "return", str(return_id),
+               f"Return #{return_id} for {payload.party_code}; {payload.reason}; credit Rs. {total}")
+        conn.commit()
+        result = _load_return(cur, return_id)
+        result["balance"] = _get_balance(cur, payload.party_code)
+        return result
+    except HTTPException:
+        conn.rollback(); raise
+    except Exception as e:
+        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to record return: {e}")
+    finally:
+        conn.close()
+
+
+@app.get("/returns", tags=["Returns"])
+def list_returns(limit: int = 50):
+    with get_connection() as conn:
+        return _rows(conn.execute("SELECT * FROM goods_returns ORDER BY return_id DESC LIMIT ?", (int(limit),)))
+
+
+@app.get("/returns/{return_id}", tags=["Returns"])
+def get_return(return_id: int):
+    with get_connection() as conn:
+        return _load_return(conn, return_id)
 
 
 # ===========================================================================

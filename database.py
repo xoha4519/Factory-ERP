@@ -175,6 +175,12 @@ SCHEMA_STATEMENTS = [
         packing_unit           TEXT,
         min_stock_alert_level  REAL NOT NULL DEFAULT 0,
         current_stock          REAL NOT NULL DEFAULT 0,      -- Finished Goods inventory on hand
+        drap_reg_no            TEXT NOT NULL DEFAULT '',     -- DRAP registration number (e.g. 053882)
+        dosage_form            TEXT NOT NULL DEFAULT '',     -- Tablet / Capsule / Syrup / Sachet / Injection / Ointment
+        units_per_strip        REAL NOT NULL DEFAULT 0,      -- Tablet/Capsule: units per strip or blister
+        strips_per_box         REAL NOT NULL DEFAULT 0,      -- Tablet/Capsule: strips per box
+        pack_size              REAL NOT NULL DEFAULT 0,      -- Syrup bottle size / sachet weight / injection volume
+        pack_metric            TEXT NOT NULL DEFAULT '',     -- ml / L / g / mg / Vial / Ampoule / PFS
         created_at             TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
     );
     """,
@@ -357,6 +363,41 @@ SCHEMA_STATEMENTS = [
     );
     """,
 
+    # -- GOODS RETURNS (Sales & Purchase Returns) ---------------------------
+    # A return posts an adjusting CREDIT note to the party's ledger (reducing what
+    # they owe) and, depending on the reason, may restock the goods. 'Customer
+    # Return' re-enters sellable stock; 'Damaged/Quarantine' is held non-sellable;
+    # 'Expired' is written off. ref_sr_no optionally links the source invoice.
+    """
+    CREATE TABLE IF NOT EXISTS goods_returns (
+        return_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+        return_date  TEXT NOT NULL DEFAULT (date('now', 'localtime')),
+        party_code   TEXT NOT NULL,
+        ref_sr_no    INTEGER,
+        reason       TEXT NOT NULL DEFAULT 'Customer Return'
+                     CHECK (reason IN ('Damaged/Quarantine', 'Expired', 'Customer Return')),
+        total_credit REAL NOT NULL DEFAULT 0,
+        remarks      TEXT,
+        created_at   TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        FOREIGN KEY (party_code) REFERENCES parties(party_code),
+        FOREIGN KEY (ref_sr_no)  REFERENCES invoices(sr_no)
+    );
+    """,
+
+    """
+    CREATE TABLE IF NOT EXISTS goods_return_items (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        return_id   INTEGER NOT NULL,
+        product_id  INTEGER NOT NULL,
+        quantity    REAL NOT NULL,
+        rate        REAL NOT NULL DEFAULT 0,
+        net_amount  REAL NOT NULL DEFAULT 0,
+        restocked   INTEGER NOT NULL DEFAULT 0,   -- 1 = added back to sellable stock
+        FOREIGN KEY (return_id)  REFERENCES goods_returns(return_id) ON DELETE CASCADE,
+        FOREIGN KEY (product_id) REFERENCES products(product_id)
+    );
+    """,
+
     # Helpful indexes for the common lookups (ledger by party, items by invoice).
     "CREATE INDEX IF NOT EXISTS idx_ledger_party ON customer_ledger(party_code);",
     "CREATE INDEX IF NOT EXISTS idx_items_sr_no ON invoice_items(sr_no);",
@@ -366,6 +407,8 @@ SCHEMA_STATEMENTS = [
     "CREATE INDEX IF NOT EXISTS idx_alloc_batch ON batch_allocations(batch_id);",
     "CREATE INDEX IF NOT EXISTS idx_alloc_sr ON batch_allocations(sr_no);",
     "CREATE INDEX IF NOT EXISTS idx_challan_items ON challan_items(challan_id);",
+    "CREATE INDEX IF NOT EXISTS idx_returns_party ON goods_returns(party_code);",
+    "CREATE INDEX IF NOT EXISTS idx_return_items ON goods_return_items(return_id);",
 ]
 
 
@@ -383,6 +426,21 @@ def _migrate(conn) -> None:
     if added:  # backfill dual-role flags from the legacy party_type, one time only
         cur.execute("UPDATE parties SET is_supplier = 1, is_recipient = 0 WHERE party_type = 'Supplier'")
         cur.execute("UPDATE parties SET is_supplier = 0, is_recipient = 1 WHERE party_type = 'Recipient'")
+
+    # New pharma product columns (DRAP reg no, dosage form, dynamic packaging).
+    # Added to existing databases without touching stored data.
+    pcols = [r[1] for r in cur.execute("PRAGMA table_info(products)").fetchall()]
+    product_additions = [
+        ("drap_reg_no", "TEXT NOT NULL DEFAULT ''"),
+        ("dosage_form", "TEXT NOT NULL DEFAULT ''"),
+        ("units_per_strip", "REAL NOT NULL DEFAULT 0"),
+        ("strips_per_box", "REAL NOT NULL DEFAULT 0"),
+        ("pack_size", "REAL NOT NULL DEFAULT 0"),
+        ("pack_metric", "TEXT NOT NULL DEFAULT ''"),
+    ]
+    for col, decl in product_additions:
+        if col not in pcols:
+            cur.execute(f"ALTER TABLE products ADD COLUMN {col} {decl}")
 
 
 def init_db() -> str:
