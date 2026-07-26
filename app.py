@@ -148,6 +148,7 @@ class ProcurementIn(BaseModel):
     unit: Optional[str] = None
     received: float = Field(0, ge=0)
     used: float = Field(0, ge=0)
+    entry_date: Optional[str] = None   # defaults to today; editable for backdating
 
 
 class ProcurementUpdate(BaseModel):
@@ -176,6 +177,7 @@ class InvoiceCreate(BaseModel):
     invoice_date: Optional[str] = None            # defaults to today if omitted
     apply_previous_balance: bool = False          # "Previous Balance" toggle
     allow_negative_stock: bool = False            # safeguard: block overselling by default
+    amount_received: float = Field(0, ge=0)       # payment collected now -> posts a ledger credit
     items: List[InvoiceItemIn]
 
 
@@ -464,9 +466,9 @@ def create_procurement_item(item: ProcurementIn):
             _require_party(conn, item.supplier_code)
     with get_connection() as conn:
         cur = conn.execute(
-            "INSERT INTO procurement_inventory (material_name, category, supplier_code, unit, received, used) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (item.material_name, item.category, item.supplier_code, item.unit, item.received, item.used),
+            "INSERT INTO procurement_inventory (material_name, category, supplier_code, unit, received, used, entry_date) "
+            "VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, date('now','localtime')))",
+            (item.material_name, item.category, item.supplier_code, item.unit, item.received, item.used, item.entry_date),
         )
         item_id = cur.lastrowid
         _audit(conn, "MATERIAL_CREATE", "material", str(item_id), f"Added material {item.material_name}")
@@ -592,7 +594,8 @@ def create_invoice(payload: InvoiceCreate):
          deduct Finished-Goods stock -- blocked if it would go negative unless
          allow_negative_stock is true.
       5. Write final totals: final_net_balance = subtotal (+ previous_balance).
-      6. For Invoices, post a ledger DEBIT for the subtotal.
+      6. For Invoices, post a ledger DEBIT for the subtotal and, when a payment
+         is collected at billing time, a matching CREDIT (real-time balance).
 
     If anything fails, the whole transaction is rolled back.
     """
@@ -608,10 +611,11 @@ def create_invoice(payload: InvoiceCreate):
 
         cur.execute(
             "INSERT INTO invoices (invoice_date, document_type, party_code, subtotal, "
-            "apply_previous_balance, previous_balance, final_net_balance) "
-            "VALUES (COALESCE(?, date('now','localtime')), ?, ?, 0, ?, ?, 0)",
+            "apply_previous_balance, previous_balance, final_net_balance, amount_received) "
+            "VALUES (COALESCE(?, date('now','localtime')), ?, ?, 0, ?, ?, 0, ?)",
             (payload.invoice_date, payload.document_type, payload.party_code,
-             1 if payload.apply_previous_balance else 0, previous_balance),
+             1 if payload.apply_previous_balance else 0, previous_balance,
+             round(float(payload.amount_received or 0), 2)),
         )
         sr_no = cur.lastrowid
 
@@ -698,13 +702,22 @@ def create_invoice(payload: InvoiceCreate):
         cur.execute("UPDATE invoices SET subtotal = ?, final_net_balance = ? WHERE sr_no = ?",
                     (subtotal, final_net_balance, sr_no))
 
+        received = round(float(payload.amount_received or 0), 2)
         if posts_to_accounts:
+            # DEBIT the goods billed, then CREDIT any payment collected now -> the
+            # party balance updates in real time (net effect = subtotal - received).
             cur.execute(
                 "INSERT INTO customer_ledger (party_code, description, debit, credit, ref_sr_no) VALUES (?, ?, ?, 0, ?)",
                 (payload.party_code, f"{payload.document_type} #{sr_no}", subtotal, sr_no),
             )
+            if received > 0:
+                cur.execute(
+                    "INSERT INTO customer_ledger (party_code, description, debit, credit, ref_sr_no) VALUES (?, ?, 0, ?, ?)",
+                    (payload.party_code, f"Payment received on Invoice #{sr_no}", received, sr_no),
+                )
         _audit(cur, "INVOICE_CREATE" if posts_to_accounts else "ESTIMATE_CREATE", "invoice", str(sr_no),
                f"{payload.document_type} #{sr_no} for {payload.party_code}; subtotal Rs. {subtotal}"
+               + (f"; received Rs. {received}" if received else "")
                + (f"; {price_overrides} line(s) at a custom price" if price_overrides else ""))
 
         conn.commit()
@@ -829,13 +842,24 @@ def get_ledger(party_code: str):
             "SELECT * FROM customer_ledger WHERE party_code = ? ORDER BY entry_id", (party_code,)
         ).fetchall()
 
-    running = 0.0
-    entries = []
-    for r in rows:
-        running += (r["debit"] or 0) - (r["credit"] or 0)
-        entry = dict(r)
-        entry["running_balance"] = round(running, 2)
-        entries.append(entry)
+        running = 0.0
+        entries = []
+        prod_cache = {}
+        for r in rows:
+            running += (r["debit"] or 0) - (r["credit"] or 0)
+            entry = dict(r)
+            entry["running_balance"] = round(running, 2)
+            # Attach the product summary for invoice-linked rows so the ledger
+            # view can show Invoice #, Date, Products and Amount Received together.
+            sr = entry.get("ref_sr_no")
+            if sr:
+                if sr not in prod_cache:
+                    names = [x["product_name"] for x in conn.execute(
+                        "SELECT DISTINCT p.product_name FROM invoice_items ii "
+                        "JOIN products p ON p.product_id = ii.product_id WHERE ii.sr_no = ?", (sr,)).fetchall()]
+                    prod_cache[sr] = ", ".join(names)
+                entry["products"] = prod_cache[sr]
+            entries.append(entry)
 
     return {
         "party_code": party_code,
@@ -895,6 +919,7 @@ class InvoiceExport(BaseModel):
     apply_previous_balance: bool = False
     previous_balance: float = 0.0
     final_net_balance: Optional[float] = None
+    amount_received: float = 0.0
     logistics: Optional[dict] = None
 
 
@@ -1376,6 +1401,7 @@ class ChallanItemIn(BaseModel):
 
 
 class ChallanCreate(BaseModel):
+    challan_date: Optional[str] = None   # defaults to today; editable for backdating
     party_code: Optional[str] = None
     consignee: Optional[str] = None
     address: Optional[str] = None
@@ -1419,9 +1445,9 @@ def create_challan(payload: ChallanCreate):
     try:
         cur = conn.cursor()
         cur.execute(
-            "INSERT INTO challans (party_code, consignee, address, bilty_no, packs, shipper, remarks) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (payload.party_code, payload.consignee, payload.address, payload.bilty_no,
+            "INSERT INTO challans (challan_date, party_code, consignee, address, bilty_no, packs, shipper, remarks) "
+            "VALUES (COALESCE(?, date('now','localtime')), ?, ?, ?, ?, ?, ?, ?)",
+            (payload.challan_date, payload.party_code, payload.consignee, payload.address, payload.bilty_no,
              payload.packs, payload.shipper, payload.remarks),
         )
         cid = cur.lastrowid   # sequential auto Receipt Number

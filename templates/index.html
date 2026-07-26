@@ -464,6 +464,10 @@
                       <input name="used" type="number" step="0.01" min="0" value="0" class="input w-full" />
                     </div>
                   </div>
+                  <div>
+                    <label class="lbl">Received date</label>
+                    <input name="entry_date" id="proc-date" type="date" class="input w-full" data-tip="Defaults to today — editable for backdating" />
+                  </div>
                   <div class="grid grid-cols-2 gap-3">
                     <div>
                       <label class="lbl">Unit</label>
@@ -588,12 +592,12 @@
                     <table class="w-full text-sm">
                       <thead>
                         <tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-b border-slate-200 bg-slate-50">
-                          <th class="px-4 py-2.5 font-medium">Product</th>
+                          <th class="px-4 py-2.5 font-medium">Article / Product</th>
                           <th class="px-4 py-2.5 font-medium">Batch</th>
                           <th class="px-4 py-2.5 font-medium">Expiry</th>
-                          <th class="px-4 py-2.5 font-medium text-right">Qty</th>
-                          <th class="px-4 py-2.5 font-medium text-right">Rate</th>
-                          <th class="px-4 py-2.5 font-medium text-right">Net</th>
+                          <th class="px-4 py-2.5 font-medium text-right">Qty (Packs)</th>
+                          <th class="px-4 py-2.5 font-medium text-right">Price / Pack</th>
+                          <th class="px-4 py-2.5 font-medium text-right">Net Total</th>
                           <th class="px-2 py-2.5"></th>
                         </tr>
                       </thead>
@@ -611,10 +615,12 @@
                       </label>
                       <span class="text-sm font-medium text-slate-700">Carry Forward Outstanding Balance?</span>
                     </div>
-                    <div class="text-right space-y-1 min-w-[220px]">
+                    <div class="text-right space-y-1.5 min-w-[260px]">
                       <div class="flex justify-between text-sm text-slate-500"><span>Subtotal</span><span id="t-subtotal" class="tnum font-medium text-slate-700">Rs. 0.00</span></div>
                       <div id="t-prev-row" class="flex justify-between text-sm text-slate-500 hidden"><span>Previous balance</span><span id="t-prev" class="tnum font-medium text-slate-700">Rs. 0.00</span></div>
                       <div class="flex justify-between text-base font-bold text-slate-900 border-t border-slate-200 pt-1"><span>Net Balance</span><span id="t-grand" class="tnum">Rs. 0.00</span></div>
+                      <div class="flex justify-between items-center gap-2 pt-1"><span class="text-sm text-slate-500 text-left leading-tight">Amount Received /<br>Payment Collected</span><input id="bill-received" type="number" step="0.01" min="0" placeholder="0.00" oninput="renderTotals()" class="input tnum text-right !py-1 !px-2 w-28" data-tip="Payment collected now — posts a real-time credit to the party ledger" /></div>
+                      <div class="flex justify-between text-sm font-semibold text-slate-700 border-t border-slate-100 pt-1"><span>Balance Due</span><span id="t-due" class="tnum">Rs. 0.00</span></div>
                     </div>
                   </div>
 
@@ -740,14 +746,15 @@
                 </div>
               </div>
               <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
-                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap"><h2 class="font-semibold text-slate-900">New Delivery Challan</h2><span class="text-xs text-slate-400">Receipt # &amp; date auto-generated on save</span></div>
+                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap"><h2 class="font-semibold text-slate-900">New Delivery Challan</h2><span class="text-xs text-slate-400">Receipt # auto · date editable for backdating</span></div>
                 <div class="p-5 space-y-4">
                   <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div><label class="lbl">Consignee / Party</label><select id="ch-party" class="input w-full" onchange="chPartyPick()" data-tip="Pick a party, or leave blank and type below"><option value="">— none / type below —</option></select></div>
                     <div><label class="lbl">Consignee (free text)</label><input id="ch-consignee" class="input w-full" placeholder="e.g. Al-Shifa Medical Store" data-tip="Free-text name; overrides the picked party"></div>
                   </div>
                   <input id="ch-address" class="input w-full" placeholder="Delivery address" data-tip="Where the goods are going">
-                  <div class="grid grid-cols-3 gap-3">
+                  <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <div><label class="lbl">Challan date</label><input id="ch-date" type="date" class="input w-full" data-tip="Defaults to today — editable for backdating"></div>
                     <div><label class="lbl">Bilty No.</label><input id="ch-bilty" class="input w-full" data-tip="Transport bilty number"></div>
                     <div><label class="lbl">Packs</label><input id="ch-packs" class="input w-full" data-tip="Number of packs"></div>
                     <div><label class="lbl">Shipper</label><input id="ch-shipper" class="input w-full" placeholder="6x224" data-tip="Shipper marks"></div>
@@ -1337,8 +1344,9 @@
           material_name: f.get('material_name'), category: f.get('category'),
           unit: f.get('unit') || null, supplier_code: f.get('supplier_code') || null,
           received: parseFloat(f.get('received') || 0), used: parseFloat(f.get('used') || 0),
+          entry_date: f.get('entry_date') || null,
         }});
-        toast('Material entry saved'); e.target.reset(); $('#left-preview').textContent = '0.00'; loadProcurement();
+        toast('Material entry saved'); e.target.reset(); $('#left-preview').textContent = '0.00'; if ($('#proc-date')) $('#proc-date').value = todayISO(); loadProcurement();
       } catch (err) { toast(err.message, 'error'); }
     });
 
@@ -1421,7 +1429,10 @@
       $('#t-subtotal').textContent = money(subtotal);
       $('#t-prev-row').classList.toggle('hidden', !carry);
       $('#t-prev').textContent = money(prev);
-      $('#t-grand').textContent = money(subtotal + prev);
+      const net = subtotal + prev;
+      $('#t-grand').textContent = money(net);
+      const received = parseFloat(($('#bill-received') || {}).value) || 0;
+      if ($('#t-due')) $('#t-due').textContent = money(net - received);
     }
     async function saveInvoice() {
       const code = $('#bill-party').value;
@@ -1434,13 +1445,14 @@
           invoice_date: $('#bill-date').value || null,
           apply_previous_balance: $('#carry-toggle').checked,
           allow_negative_stock: $('#allow-neg').checked,
+          amount_received: parseFloat(($('#bill-received') || {}).value) || 0,
           items: state.lines.map(l => ({ product_id: l.product_id, quantity: l.quantity, unit_price: l.rate, batch_number: l.batch_number, expiry_date: l.expiry_date })),
         }});
         const logistics = { bilty: $('#log-bilty').value, packs: $('#log-packs').value, shipper: $('#log-shipper').value };
         renderInvoiceDoc(inv, logistics);
         toast(`${state.docType} #${inv.sr_no} generated`);
         state.lines = []; renderLines();
-        $('#log-bilty').value = ''; $('#log-packs').value = ''; $('#log-shipper').value = '';
+        $('#log-bilty').value = ''; $('#log-packs').value = ''; $('#log-shipper').value = ''; $('#bill-received').value = '';
       } catch (e) { toast(e.message, 'error'); }
       finally { btn.disabled = false; btn.innerHTML = 'Save &amp; Generate'; }
     }
@@ -1471,13 +1483,14 @@
         </div>
         ${logLine ? `<div class="text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-md px-2 py-1 mb-3">${logLine}</div>` : ''}
         <table class="w-full text-xs mb-3">
-          <thead><tr class="text-[10px] uppercase tracking-wide text-slate-400 border-b border-slate-200"><th class="text-left py-1.5">Item</th><th class="text-right py-1.5">Qty</th><th class="text-right py-1.5">Rate</th><th class="text-right py-1.5">Net</th></tr></thead>
+          <thead><tr class="text-[10px] uppercase tracking-wide text-slate-400 border-b border-slate-200"><th class="text-left py-1.5">Article / Product</th><th class="text-right py-1.5">Qty (Packs)</th><th class="text-right py-1.5">Price / Pack</th><th class="text-right py-1.5">Net Total</th></tr></thead>
           <tbody>${linesHtml}</tbody>
         </table>
         <div class="text-sm space-y-1 mb-6">
           <div class="flex justify-between text-slate-500"><span>Subtotal</span><span class="tnum">${money(inv.subtotal)}</span></div>
           ${inv.apply_previous_balance ? `<div class="flex justify-between text-slate-500"><span>Previous balance</span><span class="tnum">${money(inv.previous_balance)}</span></div>` : ''}
           <div class="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1"><span>Net Balance</span><span class="tnum">${money(inv.final_net_balance)}</span></div>
+          ${(inv.amount_received > 0) ? `<div class="flex justify-between text-slate-500"><span>Amount Received</span><span class="tnum">${money(inv.amount_received)}</span></div><div class="flex justify-between font-semibold text-slate-800 border-t border-slate-100 pt-1"><span>Balance Due</span><span class="tnum">${money((inv.final_net_balance || 0) - (inv.amount_received || 0))}</span></div>` : ''}
         </div>
         ${signatureBlock()}
         <div class="no-print grid grid-cols-2 gap-2 mt-5">
@@ -1491,6 +1504,7 @@
         party_code: inv.party_code, party_name: party.party_name, city: party.city,
         apply_previous_balance: !!inv.apply_previous_balance,
         previous_balance: inv.previous_balance, final_net_balance: inv.final_net_balance,
+        amount_received: inv.amount_received || 0,
         logistics,
         items: inv.items.map(it => {
           const prod = state.products.find(p => p.product_id === it.product_id) || {};
@@ -1587,13 +1601,12 @@
         const party = state.parties.find(p => p.party_code === code) || { party_name: code };
         const rows = led.entries.map(en => `
           <tr class="border-b border-slate-100 hover:bg-slate-50">
-            <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap">${esc((en.entry_date || '').slice(0, 10))}</td>
-            <td class="px-4 py-2.5 text-slate-800">${esc(en.description || '')}${en.payment_mode ? ` <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">${esc(en.payment_mode)}</span>` : ''}</td>
-            <td class="px-4 py-2.5 text-right tnum text-slate-400">—</td>
-            <td class="px-4 py-2.5 text-right tnum text-slate-400">—</td>
-            <td class="px-4 py-2.5 text-right tnum ${en.debit ? 'text-slate-800 font-medium' : 'text-slate-300'}">${en.debit ? fmt(en.debit) : '—'}</td>
-            <td class="px-4 py-2.5 text-right tnum ${en.credit ? 'text-teal-700 font-medium' : 'text-slate-300'}">${en.credit ? fmt(en.credit) : '—'}</td>
-            <td class="px-4 py-2.5 text-right tnum font-semibold text-slate-900">${fmt(en.running_balance)}</td>
+            <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap align-top">${esc((en.entry_date || '').slice(0, 10))}</td>
+            <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap align-top tnum">${en.ref_sr_no ? '#' + en.ref_sr_no : '—'}</td>
+            <td class="px-4 py-2.5 text-slate-800 align-top">${esc(en.description || '')}${en.payment_mode ? ` <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">${esc(en.payment_mode)}</span>` : ''}${en.products ? `<div class="text-[11px] text-slate-400">${esc(en.products)}</div>` : ''}</td>
+            <td class="px-4 py-2.5 text-right tnum align-top ${en.debit ? 'text-slate-800 font-medium' : 'text-slate-300'}">${en.debit ? fmt(en.debit) : '—'}</td>
+            <td class="px-4 py-2.5 text-right tnum align-top ${en.credit ? 'text-teal-700 font-medium' : 'text-slate-300'}">${en.credit ? fmt(en.credit) : '—'}</td>
+            <td class="px-4 py-2.5 text-right tnum font-semibold text-slate-900 align-top">${fmt(en.running_balance)}</td>
           </tr>`).join('');
         $('#ledger-doc').innerHTML = `
           <div class="px-6 pt-6 pb-4 flex items-start justify-between">
@@ -1603,12 +1616,11 @@
           <div class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-y border-slate-200 bg-slate-50">
-                <th class="px-4 py-2.5 font-medium">Date</th><th class="px-4 py-2.5 font-medium">Description</th>
-                <th class="px-4 py-2.5 font-medium text-right">Qty</th><th class="px-4 py-2.5 font-medium text-right">Rate</th>
+                <th class="px-4 py-2.5 font-medium">Date</th><th class="px-4 py-2.5 font-medium">Invoice #</th><th class="px-4 py-2.5 font-medium">Details / Products</th>
                 <th class="px-4 py-2.5 font-medium text-right">Debit</th><th class="px-4 py-2.5 font-medium text-right">Credit</th>
                 <th class="px-4 py-2.5 font-medium text-right">Balance</th>
               </tr></thead>
-              <tbody>${rows || emptyRow(7, 'No transactions yet')}</tbody>
+              <tbody>${rows || emptyRow(6, 'No transactions yet')}</tbody>
             </table>
           </div>
           <div class="px-6 pb-8 pt-4 sig-row">${signatureBlock()}</div>`;
@@ -2070,6 +2082,7 @@
     // ---- Raw Materials loader (adds edit/delete to receive/use) ----
     async function loadProcurement() {
       renderCatFilter();
+      if ($('#proc-date') && !$('#proc-date').value) $('#proc-date').value = todayISO();
       try {
         const path = state.procCat ? `/procurement?category=${encodeURIComponent(state.procCat)}` : '/procurement';
         const items = await api(path);
@@ -2161,6 +2174,7 @@
       const dl = $('#item-names');
       if (dl) dl.innerHTML = [...state.products.map(p => p.product_name), ...state.materials.map(m => m.material_name)]
         .map(n => `<option value="${esc(n)}">`).join('');
+      if ($('#ch-date') && !$('#ch-date').value) $('#ch-date').value = todayISO();
       renderChallanLines();
     }
     function chPartyPick(){
@@ -2188,6 +2202,7 @@
       if (!state.chLines.length) return toast('Add at least one line', 'error');
       try {
         const ch = await api('/challans', { method: 'POST', body: {
+          challan_date: $('#ch-date').value || null,
           party_code: $('#ch-party').value || null, consignee: $('#ch-consignee').value || null,
           address: $('#ch-address').value || null, bilty_no: $('#ch-bilty').value || null,
           packs: $('#ch-packs').value || null, shipper: $('#ch-shipper').value || null,

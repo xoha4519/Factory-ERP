@@ -188,6 +188,10 @@ def invoice_pdf(doc: dict) -> bytes:
     if apply_prev:
         total_row("Previous Balance", prev)
     total_row("Net Balance", final, bold=True)
+    received = round(float(doc.get("amount_received") or 0), 2)
+    if received:
+        total_row("Amount Received", received)
+        total_row("Balance Due", round(final - received, 2), bold=True)
 
     _signatures(pdf)
     return bytes(pdf.output())

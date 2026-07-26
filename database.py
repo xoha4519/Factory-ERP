@@ -199,6 +199,7 @@ SCHEMA_STATEMENTS = [
         received       REAL NOT NULL DEFAULT 0,
         used           REAL NOT NULL DEFAULT 0,
         quantity_left  REAL GENERATED ALWAYS AS (received - used) STORED,
+        entry_date     TEXT NOT NULL DEFAULT (date('now', 'localtime')),  -- received/entry date (editable, backdatable)
         updated_at     TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (supplier_code) REFERENCES parties(party_code)
     );
@@ -220,6 +221,7 @@ SCHEMA_STATEMENTS = [
         apply_previous_balance  INTEGER NOT NULL DEFAULT 0,  -- boolean 0/1
         previous_balance        REAL NOT NULL DEFAULT 0,     -- snapshot pulled when toggle is ON
         final_net_balance       REAL NOT NULL DEFAULT 0,     -- subtotal (+ previous_balance if applied)
+        amount_received         REAL NOT NULL DEFAULT 0,     -- payment collected at billing time (posts a credit)
         created_at              TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (party_code) REFERENCES parties(party_code)
     );
@@ -441,6 +443,18 @@ def _migrate(conn) -> None:
     for col, decl in product_additions:
         if col not in pcols:
             cur.execute(f"ALTER TABLE products ADD COLUMN {col} {decl}")
+
+    # invoices.amount_received (payment collected at billing time)
+    icols = [r[1] for r in cur.execute("PRAGMA table_info(invoices)").fetchall()]
+    if "amount_received" not in icols:
+        cur.execute("ALTER TABLE invoices ADD COLUMN amount_received REAL NOT NULL DEFAULT 0")
+
+    # procurement_inventory.entry_date (editable/backdatable received date).
+    # ALTER cannot use a non-constant default, so existing rows backfill to updated_at's date.
+    qcols = [r[1] for r in cur.execute("PRAGMA table_info(procurement_inventory)").fetchall()]
+    if "entry_date" not in qcols:
+        cur.execute("ALTER TABLE procurement_inventory ADD COLUMN entry_date TEXT")
+        cur.execute("UPDATE procurement_inventory SET entry_date = substr(COALESCE(updated_at, date('now','localtime')), 1, 10) WHERE entry_date IS NULL")
 
 
 def init_db() -> str:
