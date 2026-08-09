@@ -37,6 +37,7 @@ from typing import List, Optional
 from typing import Literal
 
 import os
+import re
 import sys
 import time
 import threading
@@ -842,24 +843,104 @@ def get_ledger(party_code: str):
             "SELECT * FROM customer_ledger WHERE party_code = ? ORDER BY entry_id", (party_code,)
         ).fetchall()
 
-        running = 0.0
+        inv_products = {}          # sr_no -> "Product A, Product B"
+        inv_dates = {}             # sr_no -> invoice_date
+
+        def _invoice_meta(sr):
+            """Product summary + real document date for an invoice (cached)."""
+            if sr not in inv_products:
+                inv_products[sr] = ", ".join(x["product_name"] for x in conn.execute(
+                    "SELECT DISTINCT p.product_name FROM invoice_items ii "
+                    "JOIN products p ON p.product_id = ii.product_id WHERE ii.sr_no = ?", (sr,)).fetchall())
+                drow = conn.execute("SELECT invoice_date, document_type FROM invoices WHERE sr_no = ?", (sr,)).fetchone()
+                inv_dates[sr] = (drow["invoice_date"], drow["document_type"]) if drow else (None, "Invoice")
+            return inv_products[sr], inv_dates[sr]
+
+        # Goods-return metadata (id -> date / reason / product summary)
+        returns_meta = {}
+        for rr in conn.execute("SELECT * FROM goods_returns WHERE party_code = ?", (party_code,)).fetchall():
+            names = ", ".join(x["product_name"] for x in conn.execute(
+                "SELECT DISTINCT p.product_name FROM goods_return_items gi "
+                "JOIN products p ON p.product_id = gi.product_id WHERE gi.return_id = ?", (rr["return_id"],)).fetchall())
+            returns_meta[rr["return_id"]] = {"date": rr["return_date"], "reason": rr["reason"], "products": names}
+
         entries = []
-        prod_cache = {}
         for r in rows:
-            running += (r["debit"] or 0) - (r["credit"] or 0)
-            entry = dict(r)
-            entry["running_balance"] = round(running, 2)
-            # Attach the product summary for invoice-linked rows so the ledger
-            # view can show Invoice #, Date, Products and Amount Received together.
-            sr = entry.get("ref_sr_no")
+            e = dict(r)
+            desc = e.get("description") or ""
+            posted = (e.get("entry_date") or "")[:10]
+            doc_type, doc_id, doc_ref, details = "Adjustment", e.get("entry_id"), None, desc
+            date = posted
+
+            m_ret = re.match(r"^\[Goods Return #(\d+)\]", desc)
+            m_adj = re.match(r"^\[Adjustment\]\s*(.*)$", desc, re.S)
+            sr = e.get("ref_sr_no")
+
+            if m_ret:
+                rid = int(m_ret.group(1))
+                meta = returns_meta.get(rid, {})
+                doc_type, doc_id = "Goods Return", rid
+                doc_ref = f"GR #{rid}"
+                date = meta.get("date") or posted
+                details = " · ".join(x for x in [meta.get("reason"), meta.get("products")] if x) or desc
+            elif sr and desc.startswith("Payment received on"):
+                products, (idate, _dtype) = _invoice_meta(sr)
+                doc_type, doc_id = "Payment", sr
+                doc_ref = f"Invoice #{sr}"
+                date = idate or posted
+                details = f"Payment received against Invoice #{sr}"
+            elif sr:
+                products, (idate, dtype) = _invoice_meta(sr)
+                doc_type, doc_id = (dtype or "Invoice"), sr
+                doc_ref = f"{doc_type} #{sr}"
+                date = idate or posted
+                details = products or desc
+            elif m_adj:
+                doc_type, doc_id = "Adjustment", e.get("entry_id")
+                doc_ref = f"Adj #{e.get('entry_id')}"
+                details = (m_adj.group(1) or "").strip() or "Manual adjustment"
+            elif e.get("payment_mode"):
+                doc_type, doc_id = "Payment", e.get("entry_id")
+                doc_ref = f"Pay #{e.get('entry_id')}"
+                details = desc or f"Payment received ({e['payment_mode']})"
+            else:
+                doc_ref = f"Adj #{e.get('entry_id')}"
+
+            e["date"] = date
+            e["doc_type"] = doc_type
+            e["doc_id"] = doc_id
+            e["doc_ref"] = doc_ref
+            e["details"] = details
             if sr:
-                if sr not in prod_cache:
-                    names = [x["product_name"] for x in conn.execute(
-                        "SELECT DISTINCT p.product_name FROM invoice_items ii "
-                        "JOIN products p ON p.product_id = ii.product_id WHERE ii.sr_no = ?", (sr,)).fetchall()]
-                    prod_cache[sr] = ", ".join(names)
-                entry["products"] = prod_cache[sr]
-            entries.append(entry)
+                e["products"] = inv_products.get(sr, "")   # legacy key (kept for exports)
+            entries.append(e)
+
+        # Delivery Challans are non-financial, so they never appear in the ledger
+        # table -- but they ARE part of the party's interaction history. Merge them
+        # in as zero-value rows so the timeline is complete.
+        for ch in conn.execute("SELECT * FROM challans WHERE party_code = ? ORDER BY challan_id", (party_code,)).fetchall():
+            items = ", ".join(x["description"] for x in conn.execute(
+                "SELECT description FROM challan_items WHERE challan_id = ? ORDER BY id", (ch["challan_id"],)).fetchall())
+            entries.append({
+                "entry_id": None,
+                "party_code": party_code,
+                "entry_date": ch["challan_date"],
+                "date": ch["challan_date"],
+                "description": f"Delivery Challan #{ch['challan_id']}",
+                "debit": 0, "credit": 0, "payment_mode": None, "ref_sr_no": None,
+                "doc_type": "Delivery Challan",
+                "doc_id": ch["challan_id"],
+                "doc_ref": f"DC #{ch['challan_id']}",
+                "details": items or (ch["consignee"] or "Delivery note"),
+                "non_financial": True,
+            })
+
+    # Chronological timeline; stable so same-date rows keep their insertion order.
+    entries.sort(key=lambda x: (x.get("date") or ""))
+    running = 0.0
+    for e in entries:
+        running += (e.get("debit") or 0) - (e.get("credit") or 0)
+        e["running_balance"] = round(running, 2)
 
     return {
         "party_code": party_code,
