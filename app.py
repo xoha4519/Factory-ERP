@@ -194,6 +194,10 @@ class BalanceAdjust(BaseModel):
     amount: float = Field(..., gt=0)
     direction: Literal["debit", "credit"]   # debit = increases what they owe; credit = reduces it
     description: str = Field(..., min_length=1)
+    # Receipt date of the money/goods -- defaults to today, backdatable so an
+    # advance can be logged on the day it actually arrived (before any invoice).
+    date: Optional[str] = None
+    txn_type: Literal["Cash", "Bank Transfer", "Barter", "Advance"] = "Cash"
 
 
 # ===========================================================================
@@ -823,11 +827,17 @@ def adjust_balance(party_code: str, adj: BalanceAdjust):
         _require_party(conn, party_code)
         debit = adj.amount if adj.direction == "debit" else 0
         credit = adj.amount if adj.direction == "credit" else 0
+        # Only 'Cash'/'Bank'/'Cheque' satisfy the legacy payment_mode CHECK, so map
+        # what we can and let txn_type carry the full truth (Barter / Advance).
+        mode = {"Cash": "Cash", "Bank Transfer": "Bank"}.get(adj.txn_type)
         conn.execute(
-            "INSERT INTO customer_ledger (party_code, description, debit, credit) VALUES (?, ?, ?, ?)",
-            (party_code, f"[Adjustment] {adj.description}", debit, credit),
+            "INSERT INTO customer_ledger (party_code, entry_date, description, debit, credit, payment_mode, txn_type) "
+            "VALUES (?, COALESCE(?, datetime('now','localtime')), ?, ?, ?, ?, ?)",
+            (party_code, adj.date, f"[Adjustment] {adj.description}", debit, credit, mode, adj.txn_type),
         )
-        _audit(conn, "BALANCE_ADJUST", "party", party_code, f"{adj.direction} Rs. {adj.amount} — {adj.description}")
+        _audit(conn, "BALANCE_ADJUST", "party", party_code,
+               f"{adj.txn_type} {adj.direction} Rs. {adj.amount} — {adj.description}"
+               + (f" (dated {adj.date})" if adj.date else ""))
         balance = _get_balance(conn, party_code)
     return {"detail": "Balance adjusted.", "party_code": party_code, "balance": balance}
 
@@ -898,7 +908,9 @@ def get_ledger(party_code: str):
             elif m_adj:
                 doc_type, doc_id = "Adjustment", e.get("entry_id")
                 doc_ref = f"Adj #{e.get('entry_id')}"
-                details = (m_adj.group(1) or "").strip() or "Manual adjustment"
+                memo = (m_adj.group(1) or "").strip() or "Manual adjustment"
+                tt = e.get("txn_type")
+                details = f"{tt} · {memo}" if tt else memo
             elif e.get("payment_mode"):
                 doc_type, doc_id = "Payment", e.get("entry_id")
                 doc_ref = f"Pay #{e.get('entry_id')}"
@@ -1476,9 +1488,19 @@ def export_audit_excel(limit: int = 500):
 # ===========================================================================
 class ChallanItemIn(BaseModel):
     description: str = Field(..., min_length=1)   # hybrid: choose from lists OR type freely
+    # Finished-goods packaging: Total Qty = cartons * qty_per_carton. ``quantity``
+    # is the computed total; when cartons/qty_per_carton are omitted it can still
+    # be supplied directly (backwards compatible with older callers).
+    cartons: Optional[float] = Field(None, ge=0)
+    qty_per_carton: Optional[float] = Field(None, ge=0)
     quantity: Optional[float] = None
     unit: Optional[str] = None
     remarks: Optional[str] = None
+
+    def total_quantity(self) -> Optional[float]:
+        if self.cartons is not None and self.qty_per_carton is not None:
+            return round(self.cartons * self.qty_per_carton, 4)
+        return self.quantity
 
 
 class ChallanCreate(BaseModel):
@@ -1489,6 +1511,8 @@ class ChallanCreate(BaseModel):
     bilty_no: Optional[str] = None
     packs: Optional[str] = None
     shipper: Optional[str] = None
+    delivered_by: Optional[str] = None
+    received_by: Optional[str] = None
     remarks: Optional[str] = None
     items: List[ChallanItemIn]
 
@@ -1509,6 +1533,9 @@ def _load_challan(cur, challan_id: int) -> dict:
         if prow:
             it["reg_no"] = prow["drap_reg_no"]
     d["items"] = items
+    # Header-level packaging summary for the challan footer/print view.
+    d["total_cartons"] = round(sum(float(i.get("cartons") or 0) for i in items), 2)
+    d["total_quantity"] = round(sum(float(i.get("quantity") or 0) for i in items), 2)
     d["party_name"] = None
     if d.get("party_code"):
         row = cur.execute("SELECT party_name FROM parties WHERE party_code = ?", (d["party_code"],)).fetchone()
@@ -1526,16 +1553,18 @@ def create_challan(payload: ChallanCreate):
     try:
         cur = conn.cursor()
         cur.execute(
-            "INSERT INTO challans (challan_date, party_code, consignee, address, bilty_no, packs, shipper, remarks) "
-            "VALUES (COALESCE(?, date('now','localtime')), ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO challans (challan_date, party_code, consignee, address, bilty_no, packs, shipper, "
+            "delivered_by, received_by, remarks) "
+            "VALUES (COALESCE(?, date('now','localtime')), ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (payload.challan_date, payload.party_code, payload.consignee, payload.address, payload.bilty_no,
-             payload.packs, payload.shipper, payload.remarks),
+             payload.packs, payload.shipper, payload.delivered_by, payload.received_by, payload.remarks),
         )
         cid = cur.lastrowid   # sequential auto Receipt Number
         for it in payload.items:
             cur.execute(
-                "INSERT INTO challan_items (challan_id, description, quantity, unit, remarks) VALUES (?, ?, ?, ?, ?)",
-                (cid, it.description, it.quantity, it.unit, it.remarks),
+                "INSERT INTO challan_items (challan_id, description, cartons, qty_per_carton, quantity, unit, remarks) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (cid, it.description, it.cartons, it.qty_per_carton, it.total_quantity(), it.unit, it.remarks),
             )
         _audit(cur, "CHALLAN_CREATE", "challan", str(cid), f"Delivery Challan #{cid} ({len(payload.items)} line(s))")
         conn.commit()

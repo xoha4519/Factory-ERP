@@ -677,20 +677,24 @@ def challan_pdf(doc: dict) -> bytes:
         pdf.cell(0, 5, _s("   .   ".join(bits)), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
 
-    widths = [100, 26, 26, 28]
+    widths = [66, 22, 26, 28, 38]
     pdf.set_font("Helvetica", "B", 9)
     pdf.set_fill_color(*HEADFILL)
     pdf.set_text_color(*(71, 85, 105))
-    for w, t, al in zip(widths, ["Item / Description", "Qty", "Unit", "Remarks"], ["L", "R", "L", "L"]):
+    for w, t, al in zip(widths, ["Item / Description", "Cartons", "Qty/Carton", "Total Qty", "Remarks"],
+                        ["L", "R", "R", "R", "L"]):
         pdf.cell(w, 7, _s(t), align=al, fill=True)
     pdf.ln(7)
     pdf.set_text_color(*INK)
     pdf.set_font("Helvetica", "", 9)
     for it in (doc.get("items") or []):
-        pdf.cell(widths[0], 6, _s(it.get("description", ""))[:60], border="B")
-        pdf.cell(widths[1], 6, (_num(it["quantity"]) if it.get("quantity") is not None else "-"), border="B", align="R")
-        pdf.cell(widths[2], 6, _s(it.get("unit") or ""), border="B")
-        pdf.cell(widths[3], 6, _s(it.get("remarks") or "")[:18], border="B")
+        pdf.cell(widths[0], 6, _s(it.get("description", ""))[:40], border="B")
+        pdf.cell(widths[1], 6, (_num(it["cartons"]) if it.get("cartons") is not None else "-"), border="B", align="R")
+        pdf.cell(widths[2], 6, (_num(it["qty_per_carton"]) if it.get("qty_per_carton") is not None else "-"), border="B", align="R")
+        total = it.get("quantity")
+        unit = _s(it.get("unit") or "")
+        pdf.cell(widths[3], 6, ((_num(total) + (" " + unit if unit else "")) if total is not None else "-"), border="B", align="R")
+        pdf.cell(widths[4], 6, _s(it.get("remarks") or "")[:22], border="B")
         pdf.ln(6)
         if it.get("reg_no"):
             pdf.set_font("Helvetica", "", 7)
@@ -699,11 +703,24 @@ def challan_pdf(doc: dict) -> bytes:
             pdf.ln(4)
             pdf.set_font("Helvetica", "", 9)
             pdf.set_text_color(*INK)
+    # Header-level packaging summary (total cartons / total units shipped)
+    tc, tq = doc.get("total_cartons"), doc.get("total_quantity")
+    if tc or tq:
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(widths[0], 6, "Totals", align="R")
+        pdf.cell(widths[1], 6, _num(tc or 0), align="R")
+        pdf.cell(widths[2], 6, "")
+        pdf.cell(widths[3], 6, _num(tq or 0), align="R")
+        pdf.cell(widths[4], 6, "")
+        pdf.ln(6)
+        pdf.set_font("Helvetica", "", 9)
     if doc.get("remarks"):
         pdf.ln(3)
         pdf.set_font("Helvetica", "", 8)
         pdf.set_text_color(*MUTED)
         pdf.multi_cell(0, 4, _s("Remarks: " + doc["remarks"]))
 
-    _signatures(pdf, "Authorized Signature", "Receiver Signature")
+    left = "Delivered By" + (f" -- {_s(doc['delivered_by'])}" if doc.get("delivered_by") else "")
+    right = "Received By" + (f" -- {_s(doc['received_by'])}" if doc.get("received_by") else "")
+    _signatures(pdf, left, right)
     return bytes(pdf.output())

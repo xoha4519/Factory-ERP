@@ -258,6 +258,10 @@ SCHEMA_STATEMENTS = [
         debit         REAL NOT NULL DEFAULT 0,
         credit        REAL NOT NULL DEFAULT 0,
         payment_mode  TEXT CHECK (payment_mode IN ('Cash', 'Bank', 'Cheque')),  -- NULL for debits
+        -- Richer settlement type for manual entries (Cash / Bank Transfer / Barter /
+        -- Advance). Deliberately has NO CHECK constraint: payment_mode's fixed list
+        -- cannot represent Barter or Advance, and SQLite cannot alter a CHECK in place.
+        txn_type      TEXT,
         ref_sr_no     INTEGER,                               -- source invoice, when applicable
         created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (party_code) REFERENCES parties(party_code),
@@ -346,6 +350,8 @@ SCHEMA_STATEMENTS = [
         bilty_no     TEXT,
         packs        TEXT,
         shipper      TEXT,
+        delivered_by TEXT,                                   -- transporter / person handing over
+        received_by  TEXT,                                   -- consignee representative
         remarks      TEXT,
         created_at   TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
     );
@@ -355,12 +361,17 @@ SCHEMA_STATEMENTS = [
     # CHECK/foreign key, so arbitrary strings ("foil film rolls") persist cleanly.
     """
     CREATE TABLE IF NOT EXISTS challan_items (
-        id          INTEGER PRIMARY KEY AUTOINCREMENT,
-        challan_id  INTEGER NOT NULL,
-        description TEXT NOT NULL,
-        quantity    REAL,
-        unit        TEXT,
-        remarks     TEXT,
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        challan_id     INTEGER NOT NULL,
+        description    TEXT NOT NULL,
+        -- Finished-goods packaging logic: Total Qty = cartons * qty_per_carton.
+        -- ``quantity`` stores that computed TOTAL, so every existing reader
+        -- (print view, PDF, ledger timeline) keeps working unchanged.
+        cartons        REAL,
+        qty_per_carton REAL,
+        quantity       REAL,
+        unit           TEXT,
+        remarks        TEXT,
         FOREIGN KEY (challan_id) REFERENCES challans(challan_id) ON DELETE CASCADE
     );
     """,
@@ -455,6 +466,26 @@ def _migrate(conn) -> None:
     if "entry_date" not in qcols:
         cur.execute("ALTER TABLE procurement_inventory ADD COLUMN entry_date TEXT")
         cur.execute("UPDATE procurement_inventory SET entry_date = substr(COALESCE(updated_at, date('now','localtime')), 1, 10) WHERE entry_date IS NULL")
+
+    # customer_ledger.txn_type -- richer settlement type for manual entries.
+    # Added as a plain column (no CHECK) so 'Barter'/'Advance' are storable; the
+    # legacy payment_mode CHECK list stays untouched.
+    lcols = [r[1] for r in cur.execute("PRAGMA table_info(customer_ledger)").fetchall()]
+    if "txn_type" not in lcols:
+        cur.execute("ALTER TABLE customer_ledger ADD COLUMN txn_type TEXT")
+        # Backfill from the legacy payment mode so old rows read consistently.
+        cur.execute("UPDATE customer_ledger SET txn_type = payment_mode WHERE payment_mode IS NOT NULL AND txn_type IS NULL")
+
+    # Delivery-challan packaging + transporter fields.
+    chcols = [r[1] for r in cur.execute("PRAGMA table_info(challans)").fetchall()]
+    for col in ("delivered_by", "received_by"):
+        if col not in chcols:
+            cur.execute(f"ALTER TABLE challans ADD COLUMN {col} TEXT")
+
+    cicols = [r[1] for r in cur.execute("PRAGMA table_info(challan_items)").fetchall()]
+    for col in ("cartons", "qty_per_carton"):
+        if col not in cicols:
+            cur.execute(f"ALTER TABLE challan_items ADD COLUMN {col} REAL")
 
 
 def init_db() -> str:
