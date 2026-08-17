@@ -212,10 +212,11 @@ def ledger_pdf(party_code: str, party_name: str, entries: List[dict], closing: f
     pdf.cell(0, 5, _s("Code " + str(party_code)), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
 
-    widths = [28, 82, 24, 23, 23]
-    headers = ["Date", "Description", "Debit", "Credit", "Balance"]
-    aligns = ["L", "L", "R", "R", "R"]
-    pdf.set_font("Helvetica", "B", 9)
+    # Unified timeline: Date | Type | Ref | Details | Receivable | Payable | Balance
+    widths = [20, 26, 22, 48, 22, 21, 21]
+    headers = ["Date", "Type", "Ref #", "Item Details", "Receivable", "Payable", "Balance"]
+    aligns = ["L", "L", "L", "L", "R", "R", "R"]
+    pdf.set_font("Helvetica", "B", 8)
     pdf.set_fill_color(*HEADFILL)
     pdf.set_text_color(*(71, 85, 105))
     for w, txt, al in zip(widths, headers, aligns):
@@ -223,15 +224,17 @@ def ledger_pdf(party_code: str, party_name: str, entries: List[dict], closing: f
     pdf.ln(7)
 
     pdf.set_text_color(*INK)
-    pdf.set_font("Helvetica", "", 9)
     for en in entries:
         deb = en.get("debit") or 0
         cred = en.get("credit") or 0
-        pdf.cell(widths[0], 6, _s((en.get("entry_date") or "")[:10]), border="B")
-        pdf.cell(widths[1], 6, _s(en.get("description") or "")[:52], border="B")
-        pdf.cell(widths[2], 6, _num(deb) if deb else "-", border="B", align="R")
-        pdf.cell(widths[3], 6, _num(cred) if cred else "-", border="B", align="R")
-        pdf.cell(widths[4], 6, _num(en.get("running_balance") or 0), border="B", align="R")
+        pdf.set_font("Helvetica", "", 8)
+        pdf.cell(widths[0], 6, _s((en.get("date") or en.get("entry_date") or "")[:10]), border="B")
+        pdf.cell(widths[1], 6, _s(en.get("doc_type") or "")[:16], border="B")
+        pdf.cell(widths[2], 6, _s(en.get("doc_ref") or "")[:13], border="B")
+        pdf.cell(widths[3], 6, _s(en.get("details") or en.get("description") or "")[:34], border="B")
+        pdf.cell(widths[4], 6, _num(deb) if deb else "-", border="B", align="R")
+        pdf.cell(widths[5], 6, _num(cred) if cred else "-", border="B", align="R")
+        pdf.cell(widths[6], 6, _num(en.get("running_balance") or 0), border="B", align="R")
         pdf.ln(6)
 
     pdf.ln(2)
@@ -271,24 +274,27 @@ def ledger_xlsx(party_code: str, party_name: str, entries: List[dict], closing: 
     ws["A3"] = f"{party_name or party_code}  (Code {party_code})"
 
     hrow = 5
-    _style_header(ws, hrow, ["Date", "Description", "Debit", "Credit", "Balance"])
+    _style_header(ws, hrow, ["Date", "Event / Type", "Ref #", "Item Details & Summary",
+                             "Receivable", "Payable / Received", "Running Balance"])
     r = hrow + 1
     for en in entries:
-        ws.cell(row=r, column=1, value=(en.get("entry_date") or "")[:10])
-        ws.cell(row=r, column=2, value=en.get("description") or "")
-        ws.cell(row=r, column=3, value=float(en.get("debit") or 0))
-        ws.cell(row=r, column=4, value=float(en.get("credit") or 0))
-        ws.cell(row=r, column=5, value=float(en.get("running_balance") or 0))
-        for col in (3, 4, 5):
+        ws.cell(row=r, column=1, value=(en.get("date") or en.get("entry_date") or "")[:10])
+        ws.cell(row=r, column=2, value=en.get("doc_type") or "")
+        ws.cell(row=r, column=3, value=en.get("doc_ref") or "")
+        ws.cell(row=r, column=4, value=en.get("details") or en.get("description") or "")
+        ws.cell(row=r, column=5, value=float(en.get("debit") or 0))
+        ws.cell(row=r, column=6, value=float(en.get("credit") or 0))
+        ws.cell(row=r, column=7, value=float(en.get("running_balance") or 0))
+        for col in (5, 6, 7):
             ws.cell(row=r, column=col).number_format = MONEY_FMT
         r += 1
 
-    ws.cell(row=r + 1, column=2, value="Closing Balance").font = Font(bold=True)
-    cb = ws.cell(row=r + 1, column=5, value=float(closing))
+    ws.cell(row=r + 1, column=4, value="Closing Balance").font = Font(bold=True)
+    cb = ws.cell(row=r + 1, column=7, value=float(closing))
     cb.font = Font(bold=True)
     cb.number_format = MONEY_FMT
 
-    for i, w in enumerate([14, 46, 14, 14, 16], start=1):
+    for i, w in enumerate([13, 18, 14, 60, 15, 18, 17], start=1):
         ws.column_dimensions[chr(64 + i)].width = w
     ws.freeze_panes = "A6"
     return _xlsx_bytes(wb)

@@ -842,123 +842,258 @@ def adjust_balance(party_code: str, adj: BalanceAdjust):
     return {"detail": "Balance adjusted.", "party_code": party_code, "balance": balance}
 
 
-@app.get("/ledger/{party_code}", tags=["Accounts Receivable"])
-def get_ledger(party_code: str):
+def _fmtnum(n) -> str:
+    """Compact number for timeline summaries: 13 not 13.0, 2.5 stays 2.5."""
+    try:
+        f = float(n)
+    except (TypeError, ValueError):
+        return ""
+    return str(int(f)) if f == int(f) else f"{f:g}"
+
+
+def _build_ledger(cur, party_code: str):
     """
-    Full customer statement with a per-row running balance and closing balance.
+    Assemble the party's complete event timeline and compute running balances.
+
+    Returns ``(entries, closing_balance)``. Shared by the ledger view AND by the
+    PDF/Excel exports, so the three can never disagree.
     """
-    with get_connection() as conn:
-        _require_party(conn, party_code)
-        rows = conn.execute(
-            "SELECT * FROM customer_ledger WHERE party_code = ? ORDER BY entry_id", (party_code,)
-        ).fetchall()
+    rows = cur.execute(
+        "SELECT * FROM customer_ledger WHERE party_code = ? ORDER BY entry_id", (party_code,)
+    ).fetchall()
 
-        inv_products = {}          # sr_no -> "Product A, Product B"
-        inv_dates = {}             # sr_no -> invoice_date
+    inv_cache = {}
 
-        def _invoice_meta(sr):
-            """Product summary + real document date for an invoice (cached)."""
-            if sr not in inv_products:
-                inv_products[sr] = ", ".join(x["product_name"] for x in conn.execute(
-                    "SELECT DISTINCT p.product_name FROM invoice_items ii "
-                    "JOIN products p ON p.product_id = ii.product_id WHERE ii.sr_no = ?", (sr,)).fetchall())
-                drow = conn.execute("SELECT invoice_date, document_type FROM invoices WHERE sr_no = ?", (sr,)).fetchone()
-                inv_dates[sr] = (drow["invoice_date"], drow["document_type"]) if drow else (None, "Invoice")
-            return inv_products[sr], inv_dates[sr]
+    def _invoice_meta(sr):
+        """(itemized summary incl. batch numbers, invoice_date, doc type, product names)."""
+        if sr not in inv_cache:
+            items = cur.execute(
+                "SELECT p.product_name, ii.quantity, ii.batch_number FROM invoice_items ii "
+                "JOIN products p ON p.product_id = ii.product_id WHERE ii.sr_no = ? ORDER BY ii.item_id",
+                (sr,)).fetchall()
+            bits = []
+            for it in items:
+                s = f"{it['product_name']} x{_fmtnum(it['quantity'])}"
+                if it["batch_number"]:
+                    s += f" (Batch {it['batch_number']})"
+                bits.append(s)
+            drow = cur.execute("SELECT invoice_date, document_type FROM invoices WHERE sr_no = ?", (sr,)).fetchone()
+            inv_cache[sr] = (
+                "; ".join(bits),
+                drow["invoice_date"] if drow else None,
+                (drow["document_type"] if drow else "Invoice") or "Invoice",
+                ", ".join(dict.fromkeys(it["product_name"] for it in items)),
+            )
+        return inv_cache[sr]
 
-        # Goods-return metadata (id -> date / reason / product summary)
-        returns_meta = {}
-        for rr in conn.execute("SELECT * FROM goods_returns WHERE party_code = ?", (party_code,)).fetchall():
-            names = ", ".join(x["product_name"] for x in conn.execute(
-                "SELECT DISTINCT p.product_name FROM goods_return_items gi "
-                "JOIN products p ON p.product_id = gi.product_id WHERE gi.return_id = ?", (rr["return_id"],)).fetchall())
-            returns_meta[rr["return_id"]] = {"date": rr["return_date"], "reason": rr["reason"], "products": names}
+    returns_meta = {}
+    for rr in cur.execute("SELECT * FROM goods_returns WHERE party_code = ?", (party_code,)).fetchall():
+        ritems = cur.execute(
+            "SELECT p.product_name, gi.quantity FROM goods_return_items gi "
+            "JOIN products p ON p.product_id = gi.product_id WHERE gi.return_id = ? ORDER BY gi.id",
+            (rr["return_id"],)).fetchall()
+        returns_meta[rr["return_id"]] = {
+            "date": rr["return_date"], "created_at": rr["created_at"], "reason": rr["reason"],
+            "products": "; ".join(f"{x['product_name']} x{_fmtnum(x['quantity'])}" for x in ritems),
+        }
 
-        entries = []
-        for r in rows:
-            e = dict(r)
-            desc = e.get("description") or ""
-            posted = (e.get("entry_date") or "")[:10]
-            doc_type, doc_id, doc_ref, details = "Adjustment", e.get("entry_id"), None, desc
-            date = posted
+    entries = []
+    for r in rows:
+        e = dict(r)
+        desc = e.get("description") or ""
+        posted = e.get("entry_date") or ""
+        doc_type, doc_id, doc_ref, details = "Adjustment", e.get("entry_id"), None, desc
+        date, created = posted[:10], e.get("created_at") or posted
 
-            m_ret = re.match(r"^\[Goods Return #(\d+)\]", desc)
-            m_adj = re.match(r"^\[Adjustment\]\s*(.*)$", desc, re.S)
-            sr = e.get("ref_sr_no")
+        m_ret = re.match(r"^\[Goods Return #(\d+)\]", desc)
+        m_adj = re.match(r"^\[Adjustment\]\s*(.*)$", desc, re.S)
+        sr = e.get("ref_sr_no")
 
-            if m_ret:
-                rid = int(m_ret.group(1))
-                meta = returns_meta.get(rid, {})
-                doc_type, doc_id = "Goods Return", rid
-                doc_ref = f"GR #{rid}"
-                date = meta.get("date") or posted
-                details = " · ".join(x for x in [meta.get("reason"), meta.get("products")] if x) or desc
-            elif sr and desc.startswith("Payment received on"):
-                products, (idate, _dtype) = _invoice_meta(sr)
-                doc_type, doc_id = "Payment", sr
-                doc_ref = f"Invoice #{sr}"
-                date = idate or posted
-                details = f"Payment received against Invoice #{sr}"
-            elif sr:
-                products, (idate, dtype) = _invoice_meta(sr)
-                doc_type, doc_id = (dtype or "Invoice"), sr
-                doc_ref = f"{doc_type} #{sr}"
-                date = idate or posted
-                details = products or desc
-            elif m_adj:
-                doc_type, doc_id = "Adjustment", e.get("entry_id")
-                doc_ref = f"Adj #{e.get('entry_id')}"
-                memo = (m_adj.group(1) or "").strip() or "Manual adjustment"
-                tt = e.get("txn_type")
-                details = f"{tt} · {memo}" if tt else memo
-            elif e.get("payment_mode"):
-                doc_type, doc_id = "Payment", e.get("entry_id")
-                doc_ref = f"Pay #{e.get('entry_id')}"
-                details = desc or f"Payment received ({e['payment_mode']})"
-            else:
-                doc_ref = f"Adj #{e.get('entry_id')}"
+        if m_ret:
+            rid = int(m_ret.group(1))
+            meta = returns_meta.get(rid, {})
+            doc_type, doc_id, doc_ref = "Goods Return", rid, f"GR #{rid}"
+            date = meta.get("date") or date
+            created = meta.get("created_at") or created
+            details = " · ".join(x for x in [meta.get("reason"), meta.get("products")] if x) or desc
+        elif sr and desc.startswith("Payment received on"):
+            _s1, idate, _dt, _nm = _invoice_meta(sr)
+            doc_type, doc_id, doc_ref = "Advance/Payment", sr, f"Invoice #{sr}"
+            date = idate or date
+            details = f"Payment received against Invoice #{sr}"
+            mode = e.get("txn_type") or e.get("payment_mode")
+            if mode:
+                details += f" ({mode})"
+        elif sr:
+            summary, idate, dtype, _nm = _invoice_meta(sr)
+            doc_type, doc_id = dtype, sr
+            doc_ref = f"{dtype} #{sr}"
+            date = idate or date
+            details = summary or desc
+        elif m_adj:
+            memo = (m_adj.group(1) or "").strip() or "Manual adjustment"
+            tt = e.get("txn_type")
+            doc_type = "Advance/Payment" if tt == "Advance" else "Adjustment"
+            doc_id = e.get("entry_id")
+            doc_ref = f"Adj #{e.get('entry_id')}"
+            details = f"{tt} · {memo}" if tt else memo
+        elif e.get("payment_mode"):
+            doc_type, doc_id = "Advance/Payment", e.get("entry_id")
+            doc_ref = f"Pay #{e.get('entry_id')}"
+            details = desc or f"Payment received ({e['payment_mode']})"
+        else:
+            doc_ref = f"Adj #{e.get('entry_id')}"
 
-            e["date"] = date
-            e["doc_type"] = doc_type
-            e["doc_id"] = doc_id
-            e["doc_ref"] = doc_ref
-            e["details"] = details
-            if sr:
-                e["products"] = inv_products.get(sr, "")   # legacy key (kept for exports)
-            entries.append(e)
+        e["date"] = date
+        e["datetime"] = posted if len(posted) > 10 else date
+        e["sort_created"] = created or ""
+        e["doc_type"] = doc_type
+        e["doc_id"] = doc_id
+        e["doc_ref"] = doc_ref
+        e["details"] = details
+        # Only standalone manual rows are individually deletable; invoice/return
+        # linked rows must be removed by deleting their source document.
+        e["deletable"] = bool(m_adj or (e.get("payment_mode") and not sr))
+        if sr:
+            e["products"] = _invoice_meta(sr)[3]      # legacy key kept for exports
+        entries.append(e)
 
-        # Delivery Challans are non-financial, so they never appear in the ledger
-        # table -- but they ARE part of the party's interaction history. Merge them
-        # in as zero-value rows so the timeline is complete.
-        for ch in conn.execute("SELECT * FROM challans WHERE party_code = ? ORDER BY challan_id", (party_code,)).fetchall():
-            items = ", ".join(x["description"] for x in conn.execute(
-                "SELECT description FROM challan_items WHERE challan_id = ? ORDER BY id", (ch["challan_id"],)).fetchall())
-            entries.append({
-                "entry_id": None,
-                "party_code": party_code,
-                "entry_date": ch["challan_date"],
-                "date": ch["challan_date"],
-                "description": f"Delivery Challan #{ch['challan_id']}",
-                "debit": 0, "credit": 0, "payment_mode": None, "ref_sr_no": None,
-                "doc_type": "Delivery Challan",
-                "doc_id": ch["challan_id"],
-                "doc_ref": f"DC #{ch['challan_id']}",
-                "details": items or (ch["consignee"] or "Delivery note"),
-                "non_financial": True,
-            })
+    for ch in cur.execute("SELECT * FROM challans WHERE party_code = ? ORDER BY challan_id", (party_code,)).fetchall():
+        items = cur.execute(
+            "SELECT description, cartons, qty_per_carton, quantity FROM challan_items "
+            "WHERE challan_id = ? ORDER BY id", (ch["challan_id"],)).fetchall()
+        bits, tot_cartons = [], 0.0
+        for it in items:
+            s = it["description"]
+            if it["cartons"] is not None and it["qty_per_carton"] is not None:
+                s += f" ({_fmtnum(it['cartons'])} ctn x {_fmtnum(it['qty_per_carton'])} = {_fmtnum(it['quantity'])})"
+            elif it["quantity"] is not None:
+                s += f" x{_fmtnum(it['quantity'])}"
+            bits.append(s)
+            tot_cartons += float(it["cartons"] or 0)
+        detail = "; ".join(bits) or (ch["consignee"] or "Delivery note")
+        if tot_cartons:
+            detail = f"{_fmtnum(tot_cartons)} cartons · " + detail
+        if ch["bilty_no"]:
+            detail += f" · Bilty {ch['bilty_no']}"
+        entries.append({
+            "entry_id": None, "party_code": party_code,
+            "entry_date": ch["challan_date"], "date": ch["challan_date"],
+            "datetime": ch["challan_date"], "sort_created": ch["created_at"] or "",
+            "description": f"Delivery Challan #{ch['challan_id']}",
+            "debit": 0, "credit": 0, "payment_mode": None, "ref_sr_no": None,
+            "doc_type": "Delivery Challan", "doc_id": ch["challan_id"],
+            "doc_ref": f"DC #{ch['challan_id']}",
+            "details": detail, "non_financial": True, "deletable": True,
+        })
 
-    # Chronological timeline; stable so same-date rows keep their insertion order.
-    entries.sort(key=lambda x: (x.get("date") or ""))
+    # STRICT chronological order: date ASC, then created_at / timestamp ASC.
+    entries.sort(key=lambda x: ((x.get("date") or ""), (x.get("sort_created") or "")))
     running = 0.0
     for e in entries:
         running += (e.get("debit") or 0) - (e.get("credit") or 0)
         e["running_balance"] = round(running, 2)
+    return entries, round(running, 2)
 
+
+def _filter_ledger(entries, date_from=None, date_to=None, doc_type=None, q=None):
+    """Date-range / document-type / free-text filters for display AND export."""
+    out = entries
+    if date_from:
+        out = [e for e in out if (e.get("date") or "") >= date_from]
+    if date_to:
+        out = [e for e in out if (e.get("date") or "") <= date_to]
+    if doc_type and doc_type.lower() not in ("all", ""):
+        groups = {
+            "invoices": ("invoice", "estimate"), "invoice": ("invoice", "estimate"),
+            "challans": ("delivery challan",), "delivery challan": ("delivery challan",),
+            "returns": ("goods return",), "goods return": ("goods return",),
+            "payments": ("advance/payment",), "payment": ("advance/payment",),
+            "adjustments": ("adjustment",), "adjustment": ("adjustment",),
+        }
+        allowed = groups.get(doc_type.lower(), (doc_type.lower(),))
+        out = [e for e in out if (e.get("doc_type") or "").lower() in allowed]
+    if q and q.strip():
+        needle = q.strip().lower()
+        keys = ("details", "doc_ref", "description", "products", "payment_mode", "txn_type")
+        out = [e for e in out if any(needle in str(e.get(k) or "").lower() for k in keys)]
+    return out
+
+
+@app.get("/ledger/{party_code}", tags=["Accounts Receivable"])
+def get_ledger(
+    party_code: str,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    doc_type: Optional[str] = None,
+    q: Optional[str] = None,
+):
+    """
+    TRUE UNIFIED CUSTOMER LEDGER -- an event-driven timeline aggregating every
+    record linked to this party from every table:
+
+        1. Advances / Payments / Adjustments  (customer_ledger manual rows)
+        2. Sales Invoices                     (itemized products + batch numbers)
+        3. Delivery Challans                  (carton counts, items, bilty ref)
+        4. Goods Returns                      (products, reason, credit amount)
+
+    Sorted strictly by ``date ASC, created_at ASC``. The running balance is
+    computed over the WHOLE timeline first, so filtering never distorts it;
+    filters are applied afterwards for display/export only.
+    """
+    with get_connection() as conn:
+        _require_party(conn, party_code)
+        entries, closing = _build_ledger(conn, party_code)
+
+    filtered = _filter_ledger(entries, date_from, date_to, doc_type, q)
     return {
         "party_code": party_code,
-        "entries": entries,
-        "closing_balance": round(running, 2),
+        "entries": filtered,
+        "closing_balance": closing,
+        "filtered_count": len(filtered),
+        "total_count": len(entries),
     }
+
+
+@app.delete("/ledger/entry/{entry_id}", tags=["Accounts Receivable"])
+def delete_ledger_entry(entry_id: int):
+    """
+    HARD-DELETE a standalone manual ledger row (advance / payment / adjustment)
+    and recalculate the party's balance.
+
+    Invoice- and return-linked rows are refused: those must be removed by
+    deleting their source document, otherwise the document would survive with
+    its financial effect silently stripped out.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("BEGIN")
+        row = cur.execute("SELECT * FROM customer_ledger WHERE entry_id = ?", (entry_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"Ledger entry #{entry_id} not found.")
+        desc = row["description"] or ""
+        if row["ref_sr_no"] is not None:
+            raise HTTPException(status_code=400, detail=(
+                f"Entry #{entry_id} belongs to Invoice #{row['ref_sr_no']}. "
+                "Delete/void that invoice instead so stock and totals stay consistent."))
+        if desc.startswith("[Goods Return #"):
+            raise HTTPException(status_code=400, detail=(
+                "This credit note belongs to a Goods Return. Delete the Goods Return instead "
+                "so the returned stock is also reversed."))
+        party = row["party_code"]
+        cur.execute("DELETE FROM customer_ledger WHERE entry_id = ?", (entry_id,))
+        _audit(cur, "LEDGER_ENTRY_DELETE", "party", party,
+               f"Deleted ledger entry #{entry_id}: {desc} (debit {row['debit']}, credit {row['credit']})")
+        conn.commit()
+        balance = _get_balance(cur, party)
+        return {"detail": f"Ledger entry #{entry_id} deleted.", "party_code": party, "balance": balance}
+    except HTTPException:
+        conn.rollback(); raise
+    except Exception as e:
+        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to delete ledger entry: {e}")
+    finally:
+        conn.close()
 
 
 @app.get("/ledger/{party_code}/balance", tags=["Accounts Receivable"])
@@ -1038,15 +1173,18 @@ def export_invoice_pdf(doc: InvoiceExport):
 
 
 @app.get("/export/ledger/{party_code}/pdf", tags=["Export"])
-def export_ledger_pdf(party_code: str):
-    data = get_ledger(party_code)  # reuse the ledger builder (raises 404 if unknown)
+def export_ledger_pdf(party_code: str, date_from: Optional[str] = None, date_to: Optional[str] = None,
+                      doc_type: Optional[str] = None, q: Optional[str] = None):
+    """Export the unified timeline, honouring the same filters as the on-screen view."""
+    data = get_ledger(party_code, date_from, date_to, doc_type, q)
     pdf_bytes = exports.ledger_pdf(party_code, _party_name(party_code), data["entries"], data["closing_balance"])
     return Response(content=pdf_bytes, media_type="application/pdf", headers=_attach(f"Ledger_{party_code}.pdf"))
 
 
 @app.get("/export/ledger/{party_code}/excel", tags=["Export"])
-def export_ledger_excel(party_code: str):
-    data = get_ledger(party_code)
+def export_ledger_excel(party_code: str, date_from: Optional[str] = None, date_to: Optional[str] = None,
+                        doc_type: Optional[str] = None, q: Optional[str] = None):
+    data = get_ledger(party_code, date_from, date_to, doc_type, q)
     xlsx = exports.ledger_xlsx(party_code, _party_name(party_code), data["entries"], data["closing_balance"])
     return Response(content=xlsx, media_type=_XLSX_MIME, headers=_attach(f"Ledger_{party_code}.xlsx"))
 
@@ -1589,6 +1727,37 @@ def get_challan(challan_id: int):
         return _load_challan(conn, challan_id)
 
 
+@app.delete("/challans/{challan_id}", tags=["Challan"])
+def delete_challan(challan_id: int):
+    """
+    HARD-DELETE a Delivery Challan and its line items (no orphan rows left).
+    Challans are non-financial, so no ledger reversal is needed -- but we still
+    return the party's recalculated balance so the UI can refresh consistently.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("BEGIN")
+        ch = cur.execute("SELECT * FROM challans WHERE challan_id = ?", (challan_id,)).fetchone()
+        if ch is None:
+            raise HTTPException(status_code=404, detail=f"Challan #{challan_id} not found.")
+        party = ch["party_code"]
+        # Explicit child delete as well as the FK cascade -- belt and braces so no
+        # orphaned challan_items can survive even if FKs are ever disabled.
+        cur.execute("DELETE FROM challan_items WHERE challan_id = ?", (challan_id,))
+        cur.execute("DELETE FROM challans WHERE challan_id = ?", (challan_id,))
+        _audit(cur, "CHALLAN_DELETE", "challan", str(challan_id), f"Deleted Delivery Challan #{challan_id}")
+        conn.commit()
+        balance = _get_balance(cur, party) if party else 0.0
+        return {"detail": f"Delivery Challan #{challan_id} deleted.", "party_code": party, "balance": balance}
+    except HTTPException:
+        conn.rollback(); raise
+    except Exception as e:
+        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to delete challan: {e}")
+    finally:
+        conn.close()
+
+
 @app.get("/export/challans/{challan_id}/pdf", tags=["Challan"])
 def export_challan_pdf(challan_id: int):
     with get_connection() as conn:
@@ -1730,6 +1899,58 @@ def create_return(payload: GoodsReturnCreate):
         conn.rollback(); raise
     except Exception as e:
         conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to record return: {e}")
+    finally:
+        conn.close()
+
+
+@app.delete("/returns/{return_id}", tags=["Returns"])
+def delete_return(return_id: int):
+    """
+    HARD-DELETE a Goods Return and fully reverse its side effects:
+      * remove the 'Return' lot(s) it created (batch-tracked products),
+      * subtract the quantity it added back to legacy current_stock,
+      * delete its adjusting CREDIT row from the ledger,
+      * delete the return + its items (items cascade).
+    Runs as one transaction, then recalculates the party balance.
+    """
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("BEGIN")
+        r = cur.execute("SELECT * FROM goods_returns WHERE return_id = ?", (return_id,)).fetchone()
+        if r is None:
+            raise HTTPException(status_code=404, detail=f"Goods Return #{return_id} not found.")
+        party = r["party_code"]
+
+        for it in cur.execute("SELECT * FROM goods_return_items WHERE return_id = ?", (return_id,)).fetchall():
+            pid, qty = it["product_id"], it["quantity"]
+            # Reverse the lot this return created (lot_number was RET{id}-{product_id})
+            lot = f"RET{return_id}-{pid}"
+            existing = cur.execute(
+                "SELECT batch_id, quantity_remaining FROM product_batches WHERE product_id = ? AND lot_number = ?",
+                (pid, lot)).fetchone()
+            if existing is not None:
+                cur.execute("DELETE FROM product_batches WHERE batch_id = ?", (existing["batch_id"],))
+                _sync_current_stock(cur, pid)
+            elif it["restocked"]:
+                # legacy (non-batch) product: pull the restocked units back out
+                cur.execute("UPDATE products SET current_stock = current_stock - ? WHERE product_id = ?", (qty, pid))
+
+        # Remove the adjusting credit note this return posted.
+        cur.execute("DELETE FROM customer_ledger WHERE party_code = ? AND description LIKE ?",
+                    (party, f"[Goods Return #{return_id}]%"))
+        cur.execute("DELETE FROM goods_return_items WHERE return_id = ?", (return_id,))
+        cur.execute("DELETE FROM goods_returns WHERE return_id = ?", (return_id,))
+        _audit(cur, "GOODS_RETURN_DELETE", "return", str(return_id),
+               f"Deleted Goods Return #{return_id}; stock and credit note reversed")
+        conn.commit()
+        balance = _get_balance(cur, party)
+        return {"detail": f"Goods Return #{return_id} deleted; stock and ledger reversed.",
+                "party_code": party, "balance": balance}
+    except HTTPException:
+        conn.rollback(); raise
+    except Exception as e:
+        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to delete return: {e}")
     finally:
         conn.close()
 

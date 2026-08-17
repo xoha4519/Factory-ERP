@@ -892,6 +892,24 @@
                 <button onclick="exportLedger('excel')" class="btn-outline gap-2"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 13 3 3 3-3"/><path d="M12 16V9"/></svg>Excel</button>
               </div>
             </div>
+            <!-- Search / filter controls for the unified timeline -->
+            <div class="px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex flex-wrap items-end gap-3">
+              <div><label class="lbl">From date</label><input id="led-from" type="date" class="input" onchange="loadLedger()" data-tip="Show events on/after this date"></div>
+              <div><label class="lbl">To date</label><input id="led-to" type="date" class="input" onchange="loadLedger()" data-tip="Show events on/before this date"></div>
+              <div><label class="lbl">Document type</label>
+                <select id="led-type" class="input" onchange="loadLedger()" data-tip="Filter by event type">
+                  <option value="">All</option><option value="invoices">Invoices</option>
+                  <option value="challans">Delivery Challans</option><option value="returns">Goods Returns</option>
+                  <option value="payments">Payments / Advances</option><option value="adjustments">Adjustments</option>
+                </select>
+              </div>
+              <div class="flex-1 min-w-[220px]"><label class="lbl">Search</label>
+                <div class="relative"><svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input id="led-q" oninput="ledSearchDebounced()" placeholder="Product, invoice # or remark…" class="input w-full pl-9" data-tip="Live search across products, references and remarks">
+                </div>
+              </div>
+              <button onclick="clearLedgerFilters()" class="btn-outline" data-tip="Reset all filters">Clear</button>
+            </div>
           </div>
 
           <div id="ledger-doc" class="print-area bg-white rounded-xl border border-slate-200 shadow-sm">
@@ -1600,7 +1618,8 @@
       if (!code) return toast('Select a party first', 'error');
       const ext = kind === 'pdf' ? 'pdf' : 'xlsx';
       try {
-        const res = await fetch(`/export/ledger/${encodeURIComponent(code)}/${kind === 'pdf' ? 'pdf' : 'excel'}`);
+        // Exports mirror the on-screen filters so the file matches what you see.
+        const res = await fetch(`/export/ledger/${encodeURIComponent(code)}/${kind === 'pdf' ? 'pdf' : 'excel'}` + ledgerFilterQS());
         if (!res.ok) throw new Error('Export failed');
         await saveBlob(`Ledger_${code}.${ext}`, await res.blob());
       } catch (e) { toast(e.message, 'error'); }
@@ -1625,25 +1644,49 @@
         if (cur) loadLedger();
       } catch (e) { toast(e.message, 'error'); }
     }
+    // ---- unified-timeline filters -------------------------------------------
+    function ledgerFilterQS() {
+      const p = new URLSearchParams();
+      const f = ($('#led-from') || {}).value, t = ($('#led-to') || {}).value;
+      const ty = ($('#led-type') || {}).value, q = ($('#led-q') || {}).value;
+      if (f) p.set('date_from', f);
+      if (t) p.set('date_to', t);
+      if (ty) p.set('doc_type', ty);
+      if (q && q.trim()) p.set('q', q.trim());
+      const s = p.toString();
+      return s ? '?' + s : '';
+    }
+    let ledSearchTimer = null;
+    function ledSearchDebounced() { clearTimeout(ledSearchTimer); ledSearchTimer = setTimeout(loadLedger, 260); }
+    function clearLedgerFilters() {
+      ['led-from', 'led-to', 'led-type', 'led-q'].forEach(id => { const el = $('#' + id); if (el) el.value = ''; });
+      loadLedger();
+    }
+
     async function loadLedger() {
       const code = $('#ledger-party').value;
       if (!code) { $('#ledger-doc').innerHTML = `<div class="p-16 text-center text-slate-300"><p class="text-sm font-medium">Select a party to view their financial ledger</p></div>`; return; }
       try {
-        const led = await api(`/ledger/${encodeURIComponent(code)}`);
+        const led = await api(`/ledger/${encodeURIComponent(code)}` + ledgerFilterQS());
         const party = state.parties.find(p => p.party_code === code) || { party_name: code };
         const rows = led.entries.map(en => {
           const t = en.doc_type || 'Adjustment';
           const link = en.doc_ref
             ? `<a href="#" class="document-link" onclick="openDocument('${esc(t)}',${en.doc_id == null ? 'null' : en.doc_id},${en.entry_id == null ? 'null' : en.entry_id});return false;" title="Open ${esc(en.doc_ref)}">${esc(en.doc_ref)}</a>`
             : '<span class="text-slate-300">—</span>';
+          const dt = String(en.datetime || en.date || en.entry_date || '');
+          const dPart = dt.slice(0, 10), tPart = dt.length > 10 ? dt.slice(11, 16) : '';
+          const del = en.deletable ? `<button onclick="deleteLedgerEvent('${esc(t)}',${en.doc_id == null ? 'null' : en.doc_id},${en.entry_id == null ? 'null' : en.entry_id})" class="text-slate-300 hover:text-red-500 no-print" data-tip="Delete this entry">🗑️</button>` : '';
           return `
           <tr class="border-b border-slate-100 hover:bg-slate-50">
-            <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap align-top">${esc((en.date || en.entry_date || '').slice(0, 10))}</td>
+            <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap align-top">${esc(dPart)}${tPart ? `<div class="text-[10px] text-slate-400">${esc(tPart)}</div>` : ''}</td>
+            <td class="px-4 py-2.5 align-top">${docBadge(t)}</td>
             <td class="px-4 py-2.5 whitespace-nowrap align-top">${link}</td>
-            <td class="px-4 py-2.5 text-slate-800 align-top">${docBadge(t)}${en.payment_mode ? ` <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">${esc(en.payment_mode)}</span>` : ''}<div class="text-[11px] text-slate-500 mt-0.5">${esc(en.details || en.description || '')}</div></td>
+            <td class="px-4 py-2.5 text-slate-700 align-top"><div class="text-[12px]">${esc(en.details || en.description || '')}</div>${en.payment_mode ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">${esc(en.payment_mode)}</span>` : ''}</td>
             <td class="px-4 py-2.5 text-right tnum align-top ${en.debit ? 'text-slate-800 font-medium' : 'text-slate-300'}">${en.debit ? fmt(en.debit) : '—'}</td>
             <td class="px-4 py-2.5 text-right tnum align-top ${en.credit ? 'text-teal-700 font-medium' : 'text-slate-300'}">${en.credit ? fmt(en.credit) : '—'}</td>
             <td class="px-4 py-2.5 text-right tnum font-semibold text-slate-900 align-top">${fmt(en.running_balance)}</td>
+            <td class="px-2 py-2.5 text-right align-top no-print">${del}</td>
           </tr>`;
         }).join('');
         $('#ledger-doc').innerHTML = `
@@ -1654,11 +1697,11 @@
           <div class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-400 border-y border-slate-200 bg-slate-50">
-                <th class="px-4 py-2.5 font-medium">Date</th><th class="px-4 py-2.5 font-medium">Document Ref.</th><th class="px-4 py-2.5 font-medium">Details / Products</th>
-                <th class="px-4 py-2.5 font-medium text-right">Receivable</th><th class="px-4 py-2.5 font-medium text-right">Payable</th>
-                <th class="px-4 py-2.5 font-medium text-right">Balance</th>
+                <th class="px-4 py-2.5 font-medium">Date &amp; Time</th><th class="px-4 py-2.5 font-medium">Event / Type</th><th class="px-4 py-2.5 font-medium">Reference #</th><th class="px-4 py-2.5 font-medium">Item Details &amp; Summary</th>
+                <th class="px-4 py-2.5 font-medium text-right">Receivable</th><th class="px-4 py-2.5 font-medium text-right">Payable / Received</th>
+                <th class="px-4 py-2.5 font-medium text-right">Running Balance</th><th class="px-2 py-2.5 no-print"></th>
               </tr></thead>
-              <tbody>${rows || emptyRow(6, 'No transactions yet')}</tbody>
+              <tbody>${rows || emptyRow(8, 'No events match these filters')}</tbody>
             </table>
           </div>
           <div class="px-6 pb-8 pt-4 sig-row">${signatureBlock()}</div>`;
@@ -1673,6 +1716,24 @@
       };
       const [cls, label] = map[t] || ['dbadge-adjust', t || 'Entry'];
       return `<span class="dbadge ${cls}">${esc(label)}</span>`;
+    }
+    // Hard-delete a timeline event, then refresh so balances recalculate.
+    async function deleteLedgerEvent(type, docId, entryId) {
+      const labels = {
+        'Delivery Challan': ['Delivery Challan #' + docId, '/challans/' + docId],
+        'Goods Return': ['Goods Return #' + docId, '/returns/' + docId],
+      };
+      let target = labels[type];
+      if (!target) target = ['ledger entry #' + entryId, '/ledger/entry/' + entryId];
+      const extra = type === 'Goods Return'
+        ? '\n\nThis will also reverse the returned stock and remove its credit note.'
+        : (type === 'Delivery Challan' ? '\n\nIts line items will be removed too.' : '');
+      if (!window.confirm(`Delete ${target[0]}? This cannot be undone.${extra}`)) return;
+      try {
+        const r = await api(target[1], { method: 'DELETE' });
+        toast(`Deleted · balance now ${money(r.balance)}`);
+        await loadLedger();
+      } catch (e) { toast(e.message, 'error'); }
     }
     function closeDocument() { const m = $('#doc-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
     function openDocument(type, id, entryId) {
