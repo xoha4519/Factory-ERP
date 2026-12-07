@@ -29,6 +29,8 @@ deleted when the app exits and would silently destroy all data.
 import os
 import sys
 import sqlite3
+import tempfile
+from datetime import datetime
 from contextlib import contextmanager
 
 # Database file name. Kept relative so the file stays inside the application
@@ -60,6 +62,43 @@ def get_application_dir() -> str:
 def get_db_path() -> str:
     """Absolute path to the SQLite file, anchored to the application directory."""
     return os.path.join(get_application_dir(), DB_FILENAME)
+
+
+def create_daily_backup(today=None, keep=15):
+    """SQLite online backup, once per local day, alongside the persistent DB.
+
+    The online API includes committed WAL data. Publish only an integrity-checked
+    snapshot atomically; never prune old backups until today's copy is available.
+    """
+    source_path = get_db_path()
+    if not os.path.isfile(source_path):
+        return None
+    stamp = (today or datetime.now().date()).strftime("%Y%m%d")
+    backup_dir = os.path.join(os.path.dirname(source_path), "backups")
+    os.makedirs(backup_dir, exist_ok=True)
+    target = os.path.join(backup_dir, f"biosis_backup_{stamp}.db")
+    if not os.path.isfile(target):
+        fd, staging = tempfile.mkstemp(prefix=".biosis-backup-", suffix=".db", dir=backup_dir)
+        os.close(fd)
+        try:
+            # mode=ro avoids creating an empty database if source disappears.
+            from pathlib import Path
+            with sqlite3.connect(Path(source_path).resolve().as_uri() + "?mode=ro", uri=True) as source:
+                with sqlite3.connect(staging) as destination:
+                    source.backup(destination)
+                    if destination.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                        raise sqlite3.DatabaseError("Daily backup failed integrity verification")
+            os.replace(staging, target)
+        finally:
+            if os.path.exists(staging):
+                os.remove(staging)
+    # Strict filenames only: unrelated files in backups/ are never deleted.
+    import re
+    snapshots = sorted(name for name in os.listdir(backup_dir)
+                       if re.fullmatch(r"biosis_backup_[0-9]{8}\.db", name))
+    for name in snapshots[:-max(1, keep)]:
+        os.remove(os.path.join(backup_dir, name))
+    return target
 
 
 def resource_path(relative_path: str) -> str:

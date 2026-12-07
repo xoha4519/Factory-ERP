@@ -30,9 +30,11 @@ import os
 from PyInstaller.utils.hooks import collect_submodules, collect_all
 
 # --- 1) DATA BUNDLING: offline UI assets -----------------------------------
+_bundle_root = os.path.abspath(globals().get("SPECPATH", os.getcwd()))
+
 datas = [
-    ("templates", "templates"),   # index.html
-    ("static", "static"),         # vendored Tailwind JS + any other offline assets
+    (os.path.join(_bundle_root, "templates"), "templates"),   # index.html
+    (os.path.join(_bundle_root, "static"), "static"),         # vendored Tailwind JS + any other offline assets
 ]
 
 # --- 2) HIDDEN IMPORTS -----------------------------------------------------
@@ -92,8 +94,8 @@ print("[Biosis_ERP.spec] app icon -> "
 
 
 a = Analysis(
-    ["app.py"],
-    pathex=[],
+    [os.path.join(_bundle_root, "app.py")],
+    pathex=[_bundle_root],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

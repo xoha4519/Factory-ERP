@@ -23,39 +23,26 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import exports
-from database import get_connection, init_db, resource_path, close_database
+from database import get_connection, init_db, resource_path, close_database, create_daily_backup
 
 HOST = "127.0.0.1"
 PORT = 8000
 
 
 def _auto_backup_db(db_path: str) -> None:
-    """Create a daily safety backup of the SQLite file before touching anything."""
-    if not db_path or not os.path.exists(db_path):
-        return
-    try:
-        backup_dir = os.path.join(os.path.dirname(os.path.abspath(db_path)), "backups")
-        os.makedirs(backup_dir, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d")
-        dest = os.path.join(backup_dir, f"biosis_backup_{stamp}.db")
-        if not os.path.exists(dest):
-            shutil.copy2(db_path, dest)
-        # Keep only the 15 most recent daily backups
-        backups = sorted(glob.glob(os.path.join(backup_dir, "biosis_backup_*.db")))
-        for old in backups[:-15]:
-            try:
-                os.remove(old)
-            except OSError:
-                pass
-    except Exception as exc:
-        print(f"[startup] Warning: automatic DB backup skipped: {exc}")
+    """Compatibility wrapper; backup now uses SQLite online snapshots."""
+    create_daily_backup()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Backup existing DB, then ensure schema exists before serving requests."""
+    """Ensure the database + schema exist before serving any request."""
+    # Back up existing data before migrations; a fresh install is backed up after init.
+    backup = create_daily_backup()
     path = init_db()
-    _auto_backup_db(path)
+    if backup is None:
+        backup = create_daily_backup()
+    print(f"[startup] Daily backup: {backup}")
     print(f"[startup] Database ready at: {path}")
     yield
 
@@ -75,8 +62,7 @@ app.add_middleware(
 )
 
 _static_dir = resource_path("static")
-if os.path.isdir(_static_dir):
-    app.mount("/static", StaticFiles(directory=_static_dir), name="static")
+app.mount("/static", StaticFiles(directory=_static_dir), name="static")
 
 
 # ===========================================================================
@@ -759,99 +745,47 @@ def get_invoice(sr_no: int):
 
 @app.delete("/invoices/{sr_no}", tags=["Billing"])
 def void_invoice(sr_no: int):
-    """
-    Void/Delete an invoice and cleanly reverse ALL its effects:
-      1. Block deletion if a Goods Return explicitly references this invoice
-         (delete the Goods Return first so stock/credits stay consistent).
-      2. Restore exact FEFO batch allocations (and legacy current_stock).
-      3. Remove ONLY this invoice's ledger debit and any at-billing cash receipt
-         (preserving any standalone payments made later).
-      4. Delete the invoice + line items, log audit trail, and return the
-         recalculated party balance so the UI updates immediately.
-    """
+    """Atomically void billing, restore exact allocations and retain later payments."""
     conn = get_connection()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN")
+        cur.execute("BEGIN IMMEDIATE")
         inv = cur.execute("SELECT * FROM invoices WHERE sr_no = ?", (sr_no,)).fetchone()
         if inv is None:
-            raise HTTPException(status_code=404, detail=f"Invoice #{sr_no} not found.")
-
+            raise HTTPException(status_code=404, detail="Invoice not found.")
+        # ref_sr_no is this application's existing invoice_sr_no relationship.
+        linked = cur.execute("SELECT return_id FROM goods_returns WHERE ref_sr_no = ? LIMIT 1", (sr_no,)).fetchone()
+        if linked:
+            raise HTTPException(status_code=400, detail=(
+                f"Goods Return #{linked['return_id']} references Invoice #{sr_no}. "
+                "Delete the Goods Return first, then void the invoice."))
         party = inv["party_code"]
-
-        # Guard: if a Goods Return was logged against this invoice, require deleting the return first
-        linked_ret = cur.execute(
-            "SELECT return_id FROM goods_returns WHERE ref_sr_no = ? LIMIT 1", (sr_no,)
-        ).fetchone()
-        if linked_ret is not None:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Invoice #{sr_no} has a linked Goods Return (#{linked_ret['return_id']}). "
-                    "Delete that Goods Return first so returned stock and credit notes stay balanced."
-                ),
-            )
-
-        affected_products = [
-            r["product_id"]
-            for r in cur.execute("SELECT DISTINCT product_id FROM invoice_items WHERE sr_no = ?", (sr_no,)).fetchall()
-        ]
-
+        items = cur.execute("SELECT product_id, SUM(quantity) AS quantity FROM invoice_items WHERE sr_no = ? GROUP BY product_id", (sr_no,)).fetchall()
+        allocations = cur.execute("SELECT batch_id, product_id, quantity FROM batch_allocations WHERE sr_no = ?", (sr_no,)).fetchall()
+        allocated_products = {al["product_id"] for al in allocations}
         if inv["document_type"] == "Invoice":
-            # 1) Restore exact lot quantities from recorded FEFO allocations
-            allocations = cur.execute(
-                "SELECT batch_id, product_id, quantity FROM batch_allocations WHERE sr_no = ?", (sr_no,)
-            ).fetchall()
-            allocated_by_product = {}
             for al in allocations:
-                cur.execute(
-                    "UPDATE product_batches SET quantity_remaining = quantity_remaining + ? WHERE batch_id = ?",
-                    (al["quantity"], al["batch_id"]),
-                )
-                allocated_by_product[al["product_id"]] = (
-                    allocated_by_product.get(al["product_id"], 0.0) + float(al["quantity"] or 0)
-                )
-            cur.execute("DELETE FROM batch_allocations WHERE sr_no = ?", (sr_no,))
-
-            # 2) Restore stock for items without batch allocations (legacy products or unallocated items)
-            for it in cur.execute("SELECT product_id, quantity FROM invoice_items WHERE sr_no = ?", (sr_no,)).fetchall():
-                pid = it["product_id"]
-                if pid not in allocated_by_product and not _uses_batches(cur, pid):
-                    cur.execute(
-                        "UPDATE products SET current_stock = current_stock + ? WHERE product_id = ?",
-                        (it["quantity"], pid),
-                    )
-
-            # 3) Remove ONLY the invoice's billing debit and its at-billing payment row
-            cur.execute(
-                "DELETE FROM customer_ledger WHERE ref_sr_no = ? AND (debit > 0 OR description LIKE ?)",
-                (sr_no, f"Payment received on Invoice #{sr_no}%"),
-            )
-            # If any standalone row still pointed to ref_sr_no, detach its ref_sr_no instead of deleting money received
-            cur.execute("UPDATE customer_ledger SET ref_sr_no = NULL WHERE ref_sr_no = ?", (sr_no,))
-
-            # 4) Resync batch-tracked product mirrors
-            for pid in affected_products:
-                _sync_current_stock(cur, pid)
-
-        # Explicit child deletes + parent delete
+                cur.execute("UPDATE product_batches SET quantity_remaining = quantity_remaining + ? WHERE batch_id = ?", (al["quantity"], al["batch_id"]))
+                if cur.rowcount != 1:
+                    raise HTTPException(status_code=400, detail="A recorded FEFO lot is missing; stock cannot be safely restored.")
+            for it in items:
+                if it["product_id"] not in allocated_products and not _uses_batches(cur, it["product_id"]):
+                    cur.execute("UPDATE products SET current_stock = current_stock + ? WHERE product_id = ?", (it["quantity"], it["product_id"]))
+            # Only these rows were posted by create_invoice. Later standalone
+            # receipts remain intact, even if their memo mentions this invoice.
+            cur.execute("DELETE FROM customer_ledger WHERE party_code = ? AND ref_sr_no = ? AND description IN (?, ?)",
+                        (party, sr_no, f"Invoice #{sr_no}", f"Payment received on Invoice #{sr_no}"))
+        # Other explicitly linked financial rows must not be silently discarded.
+        cur.execute("UPDATE customer_ledger SET ref_sr_no = NULL WHERE ref_sr_no = ?", (sr_no,))
+        cur.execute("DELETE FROM batch_allocations WHERE sr_no = ?", (sr_no,))
         cur.execute("DELETE FROM invoice_items WHERE sr_no = ?", (sr_no,))
         cur.execute("DELETE FROM invoices WHERE sr_no = ?", (sr_no,))
-
-        _audit(
-            cur,
-            "INVOICE_VOID",
-            "invoice",
-            str(sr_no),
-            f"Deleted {inv['document_type']} #{sr_no} ({party}, Rs. {inv['subtotal']}); stock and ledger reversed",
-        )
+        for pid in allocated_products:
+            _sync_current_stock(cur, pid)
+        _audit(cur, "INVOICE_VOID", "invoice", str(sr_no), "Voided; exact stock allocations and billing entries reversed")
+        balance = _get_balance(cur, party)
         conn.commit()
-        new_balance = _get_balance(cur, party)
-        return {
-            "detail": f"{inv['document_type']} #{sr_no} deleted; stock and ledger reversed.",
-            "party_code": party,
-            "balance": new_balance,
-        }
+        return {"detail": f"Invoice #{sr_no} voided; stock and ledger reversed.", "party_code": party, "balance": balance}
     except HTTPException:
         conn.rollback()
         raise
@@ -1009,14 +943,24 @@ def _build_ledger(cur, party_code: str):
         e["doc_id"] = doc_id
         e["doc_ref"] = doc_ref
         e["details"] = details
-        e["deletable"] = bool(
-            m_adj
-            or (e.get("payment_mode") and not sr)
-            or (sr and not desc.startswith("Payment received on"))
-        )
+        e["deletable"] = bool(doc_type in ("Invoice", "Estimate", "Goods Return")
+                              or m_adj or (not sr and not m_ret))
         if sr:
             e["products"] = _invoice_meta(sr)[3]
         entries.append(e)
+
+    # Estimates deliberately do not post money/stock, but are still documents
+    # that operators must be able to inspect and delete from the timeline.
+    for est in cur.execute("SELECT * FROM invoices WHERE party_code = ? AND document_type = 'Estimate' ORDER BY sr_no", (party_code,)).fetchall():
+        summary, idate, dtype, names = _invoice_meta(est["sr_no"])
+        entries.append({
+            "entry_id": None, "party_code": party_code, "entry_date": idate,
+            "date": idate, "datetime": idate, "sort_created": est["created_at"],
+            "description": f"Estimate #{est['sr_no']}", "debit": 0, "credit": 0,
+            "ref_sr_no": est["sr_no"], "payment_mode": None,
+            "doc_type": dtype, "doc_id": est["sr_no"], "doc_ref": f"Estimate #{est['sr_no']}",
+            "details": summary, "products": names, "non_financial": True, "deletable": True,
+        })
 
     for ch in cur.execute("SELECT * FROM challans WHERE party_code = ? ORDER BY challan_id", (party_code,)).fetchall():
         items = cur.execute(
@@ -1108,7 +1052,7 @@ def delete_ledger_entry(entry_id: int):
     conn = get_connection()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN")
+        cur.execute("BEGIN IMMEDIATE")
         row = cur.execute("SELECT * FROM customer_ledger WHERE entry_id = ?", (entry_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail=f"Ledger entry #{entry_id} not found.")
@@ -1138,8 +1082,8 @@ def delete_ledger_entry(entry_id: int):
             party,
             f"Deleted ledger entry #{entry_id}: {desc} (debit {row['debit']}, credit {row['credit']})",
         )
-        conn.commit()
         balance = _get_balance(cur, party)
+        conn.commit()
         return {"detail": f"Ledger entry #{entry_id} deleted.", "party_code": party, "balance": balance}
     except HTTPException:
         conn.rollback()
@@ -1802,7 +1746,7 @@ def delete_challan(challan_id: int):
     conn = get_connection()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN")
+        cur.execute("BEGIN IMMEDIATE")
         ch = cur.execute("SELECT * FROM challans WHERE challan_id = ?", (challan_id,)).fetchone()
         if ch is None:
             raise HTTPException(status_code=404, detail=f"Challan #{challan_id} not found.")
@@ -1810,8 +1754,8 @@ def delete_challan(challan_id: int):
         cur.execute("DELETE FROM challan_items WHERE challan_id = ?", (challan_id,))
         cur.execute("DELETE FROM challans WHERE challan_id = ?", (challan_id,))
         _audit(cur, "CHALLAN_DELETE", "challan", str(challan_id), f"Deleted Delivery Challan #{challan_id}")
-        conn.commit()
         balance = _get_balance(cur, party) if party else 0.0
+        conn.commit()
         return {"detail": f"Delivery Challan #{challan_id} deleted.", "party_code": party, "balance": balance}
     except HTTPException:
         conn.rollback()
@@ -1968,11 +1912,18 @@ def create_return(payload: GoodsReturnCreate):
 
 @app.delete("/returns/{return_id}", tags=["Returns"])
 def delete_return(return_id: int):
-    """HARD-DELETE a Goods Return and reverse its stock/ledger effects safely."""
+    """
+    HARD-DELETE a Goods Return and fully reverse its side effects:
+      * remove the 'Return' lot(s) it created (batch-tracked products),
+      * subtract the quantity it added back to legacy current_stock,
+      * delete its adjusting CREDIT row from the ledger,
+      * delete the return + its items (items cascade).
+    Runs as one transaction, then recalculates the party balance.
+    """
     conn = get_connection()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN")
+        cur.execute("BEGIN IMMEDIATE")
         r = cur.execute("SELECT * FROM goods_returns WHERE return_id = ?", (return_id,)).fetchone()
         if r is None:
             raise HTTPException(status_code=404, detail=f"Goods Return #{return_id} not found.")
@@ -1980,52 +1931,40 @@ def delete_return(return_id: int):
 
         for it in cur.execute("SELECT * FROM goods_return_items WHERE return_id = ?", (return_id,)).fetchall():
             pid, qty = it["product_id"], it["quantity"]
+            # Reverse the lot this return created (lot_number was RET{id}-{product_id})
             lot = f"RET{return_id}-{pid}"
             existing = cur.execute(
-                "SELECT batch_id, quantity_produced, quantity_remaining FROM product_batches "
-                "WHERE product_id = ? AND lot_number = ?",
-                (pid, lot),
-            ).fetchone()
+                "SELECT batch_id, quantity_produced, quantity_remaining FROM product_batches WHERE product_id = ? AND lot_number = ?",
+                (pid, lot)).fetchone()
             if existing is not None:
-                if float(existing["quantity_remaining"] or 0) < float(existing["quantity_produced"] or 0):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=(
-                            f"Cannot delete Goods Return #{return_id}: units from returned lot '{lot}' "
-                            "have already been sold on a subsequent invoice."
-                        ),
-                    )
+                sold = cur.execute("SELECT 1 FROM batch_allocations WHERE batch_id = ? LIMIT 1", (existing["batch_id"],)).fetchone()
+                if sold or float(existing["quantity_remaining"]) < float(existing["quantity_produced"]) - 0.000001:
+                    raise HTTPException(status_code=400, detail=(
+                        f"Return lot {lot} has already been sold or consumed. Void the consuming invoice first before deleting this Goods Return."))
                 cur.execute("DELETE FROM product_batches WHERE batch_id = ?", (existing["batch_id"],))
                 _sync_current_stock(cur, pid)
             elif it["restocked"]:
+                stock = cur.execute("SELECT current_stock FROM products WHERE product_id = ?", (pid,)).fetchone()
+                if stock is None or float(stock["current_stock"]) < float(qty):
+                    raise HTTPException(status_code=400, detail="Returned stock has already been consumed; restore it before deleting this return.")
+                # legacy (non-batch) product: pull the restocked units back out
                 cur.execute("UPDATE products SET current_stock = current_stock - ? WHERE product_id = ?", (qty, pid))
 
-        cur.execute(
-            "DELETE FROM customer_ledger WHERE party_code = ? AND description LIKE ?",
-            (party, f"[Goods Return #{return_id}]%"),
-        )
+        # Remove the adjusting credit note this return posted.
+        cur.execute("DELETE FROM customer_ledger WHERE party_code = ? AND description LIKE ?",
+                    (party, f"[Goods Return #{return_id}]%"))
         cur.execute("DELETE FROM goods_return_items WHERE return_id = ?", (return_id,))
         cur.execute("DELETE FROM goods_returns WHERE return_id = ?", (return_id,))
-        _audit(
-            cur,
-            "GOODS_RETURN_DELETE",
-            "return",
-            str(return_id),
-            f"Deleted Goods Return #{return_id}; stock and credit note reversed",
-        )
-        conn.commit()
+        _audit(cur, "GOODS_RETURN_DELETE", "return", str(return_id),
+               f"Deleted Goods Return #{return_id}; stock and credit note reversed")
         balance = _get_balance(cur, party)
-        return {
-            "detail": f"Goods Return #{return_id} deleted; stock and ledger reversed.",
-            "party_code": party,
-            "balance": balance,
-        }
+        conn.commit()
+        return {"detail": f"Goods Return #{return_id} deleted; stock and ledger reversed.",
+                "party_code": party, "balance": balance}
     except HTTPException:
-        conn.rollback()
-        raise
+        conn.rollback(); raise
     except Exception as e:
-        conn.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to delete return: {e}")
+        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to delete return: {e}")
     finally:
         conn.close()
 
@@ -2128,7 +2067,6 @@ def launch_desktop() -> None:
 
 if __name__ == "__main__":
     if "--server" in sys.argv or os.environ.get("ERP_HEADLESS"):
-        init_db()
         uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
     else:
         launch_desktop()
