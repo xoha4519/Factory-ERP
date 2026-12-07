@@ -2,45 +2,18 @@
 app.py
 ======
 FastAPI backend for the Pharmaceutical Factory ERP & Inventory application.
-
-Modules covered
----------------
-1. Master Data .......... Parties, Products (+ low-stock alerts, stock-in)
-2. Procurement .......... Received / Used / Left across three stock buckets
-3. Billing & Inventory .. Invoices / Estimates with auto price fetch, auto
-                          Net Amount, auto Serial # + Date, and automatic
-                          Finished-Goods deduction
-4. Accounts Receivable .. Customer ledger (Debit/Credit), Receive Payment,
-                          and the "carry previous balance forward" toggle
-
-Run from source
----------------
-    pip install -r requirements.txt
-    python app.py
-    # Interactive API docs (great for testing before a UI exists):
-    #   http://127.0.0.1:8000/docs
-
-Key accounting rule implemented below
--------------------------------------
-When an INVOICE is saved we post a ledger DEBIT equal to the invoice SUBTOTAL
-(the value of goods sold on this document) -- NOT the final_net_balance. The
-previous balance already lives in the ledger from earlier entries, so posting
-the subtotal avoids double-counting. ``final_net_balance`` is a presentation
-figure shown on the printed bill.
-
-ESTIMATES are treated as non-binding quotations: they do NOT deduct stock and do
-NOT post to the ledger. (Change the ``document_type == 'Invoice'`` guards in
-create_invoice / void_invoice if your workflow reserves stock on estimates.)
 """
 
-from typing import List, Optional
-from typing import Literal
-
+from typing import List, Optional, Literal
 import os
 import re
 import sys
+import glob
+import shutil
 import time
 import threading
+from datetime import datetime
+from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Response
@@ -49,19 +22,40 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from contextlib import asynccontextmanager
-
 import exports
 from database import get_connection, init_db, resource_path, close_database
 
-# Local server binding for the desktop container -- loopback only, 100% offline.
 HOST = "127.0.0.1"
 PORT = 8000
 
+
+def _auto_backup_db(db_path: str) -> None:
+    """Create a daily safety backup of the SQLite file before touching anything."""
+    if not db_path or not os.path.exists(db_path):
+        return
+    try:
+        backup_dir = os.path.join(os.path.dirname(os.path.abspath(db_path)), "backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d")
+        dest = os.path.join(backup_dir, f"biosis_backup_{stamp}.db")
+        if not os.path.exists(dest):
+            shutil.copy2(db_path, dest)
+        # Keep only the 15 most recent daily backups
+        backups = sorted(glob.glob(os.path.join(backup_dir, "biosis_backup_*.db")))
+        for old in backups[:-15]:
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+    except Exception as exc:
+        print(f"[startup] Warning: automatic DB backup skipped: {exc}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Ensure the database + schema exist before serving any request."""
+    """Backup existing DB, then ensure schema exists before serving requests."""
     path = init_db()
+    _auto_backup_db(path)
     print(f"[startup] Database ready at: {path}")
     yield
 
@@ -69,11 +63,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Biosis Laboratories — Factory ERP & Inventory",
     description="Offline SQLite backend for master data, procurement, billing and A/R.",
-    version="2.0.0",
+    version="2.1.0",
     lifespan=lifespan,
 )
 
-# Permissive CORS so a locally served UI (or the /docs page) can call the API.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -81,23 +74,20 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Serve vendored, offline static assets (local Tailwind build, etc.). Resolved
-# via resource_path so it works from source AND from the PyInstaller bundle
-# (build with: --add-data "static;static").
 _static_dir = resource_path("static")
 if os.path.isdir(_static_dir):
     app.mount("/static", StaticFiles(directory=_static_dir), name="static")
 
 
 # ===========================================================================
-# Pydantic request models (automatic validation + editable in /docs)
+# Pydantic request models
 # ===========================================================================
 class PartyIn(BaseModel):
     party_code: str = Field(..., min_length=1, description="Unique party code")
     party_name: str = Field(..., min_length=1)
     address: Optional[str] = None
     city: Optional[str] = None
-    is_supplier: bool = False      # dual-role: a party can be both
+    is_supplier: bool = False
     is_recipient: bool = True
 
 
@@ -115,7 +105,6 @@ class ProductIn(BaseModel):
     packing_unit: Optional[str] = None
     min_stock_alert_level: float = Field(0, ge=0)
     current_stock: float = Field(0, ge=0, description="Opening finished-goods stock")
-    # Pharma metadata + dynamic packaging
     drap_reg_no: Optional[str] = ""
     dosage_form: Optional[str] = ""
     units_per_strip: float = Field(0, ge=0)
@@ -144,12 +133,12 @@ class StockMovement(BaseModel):
 
 class ProcurementIn(BaseModel):
     material_name: str = Field(..., min_length=1)
-    category: str = Field("Raw Material", min_length=1)   # 3 default buckets + custom categories
+    category: str = Field("Raw Material", min_length=1)
     supplier_code: Optional[str] = None
     unit: Optional[str] = None
     received: float = Field(0, ge=0)
     used: float = Field(0, ge=0)
-    entry_date: Optional[str] = None   # defaults to today; editable for backdating
+    entry_date: Optional[str] = None
 
 
 class ProcurementUpdate(BaseModel):
@@ -165,20 +154,17 @@ class InvoiceItemIn(BaseModel):
     product_id: int
     quantity: float = Field(..., gt=0)
     batch_number: Optional[str] = None
-    expiry_date: Optional[str] = None  # ISO string, e.g. "2027-12-31"
-    # Per-line selling price for THIS document. When provided it overrides the
-    # product's catalogue fixed_net_trade_price (market prices move; the standard
-    # price stays put). When omitted, the catalogue price is used as before.
+    expiry_date: Optional[str] = None
     unit_price: Optional[float] = Field(None, ge=0)
 
 
 class InvoiceCreate(BaseModel):
     party_code: str
     document_type: Literal["Invoice", "Estimate"] = "Invoice"
-    invoice_date: Optional[str] = None            # defaults to today if omitted
-    apply_previous_balance: bool = False          # "Previous Balance" toggle
-    allow_negative_stock: bool = False            # safeguard: block overselling by default
-    amount_received: float = Field(0, ge=0)       # payment collected now -> posts a ledger credit
+    invoice_date: Optional[str] = None
+    apply_previous_balance: bool = False
+    allow_negative_stock: bool = False
+    amount_received: float = Field(0, ge=0)
     items: List[InvoiceItemIn]
 
 
@@ -192,10 +178,8 @@ class PaymentCreate(BaseModel):
 
 class BalanceAdjust(BaseModel):
     amount: float = Field(..., gt=0)
-    direction: Literal["debit", "credit"]   # debit = increases what they owe; credit = reduces it
+    direction: Literal["debit", "credit"]
     description: str = Field(..., min_length=1)
-    # Receipt date of the money/goods -- defaults to today, backdatable so an
-    # advance can be logged on the day it actually arrived (before any invoice).
     date: Optional[str] = None
     txn_type: Literal["Cash", "Bank Transfer", "Barter", "Advance"] = "Cash"
 
@@ -203,6 +187,21 @@ class BalanceAdjust(BaseModel):
 # ===========================================================================
 # Small helpers
 # ===========================================================================
+_ALLOWED_PARTY_COLS = {"party_name", "address", "city", "is_supplier", "is_recipient", "party_type"}
+_ALLOWED_PRODUCT_COLS = {
+    "product_name", "fixed_net_trade_price", "packing_unit", "min_stock_alert_level",
+    "drap_reg_no", "dosage_form", "units_per_strip", "strips_per_box", "pack_size", "pack_metric",
+}
+_ALLOWED_PROCUREMENT_COLS = {"material_name", "category", "supplier_code", "unit", "received", "used"}
+
+
+def _safe_set_clause(fields: dict, allowed: set) -> str:
+    bad = set(fields.keys()) - allowed
+    if bad:
+        raise HTTPException(status_code=400, detail=f"Invalid field(s): {', '.join(sorted(bad))}")
+    return ", ".join(f"{k} = ?" for k in fields)
+
+
 def _rows(cur) -> List[dict]:
     return [dict(r) for r in cur.fetchall()]
 
@@ -222,14 +221,13 @@ def _require_party(cur, party_code: str) -> None:
         raise HTTPException(status_code=404, detail=f"Party '{party_code}' not found.")
 
 
-# --- Lot/batch + audit helpers (Layer 5) -----------------------------------
 def _uses_batches(cur, product_id: int) -> bool:
     """True once a product has any lot -> lots become the authoritative stock."""
     return cur.execute("SELECT 1 FROM product_batches WHERE product_id = ? LIMIT 1", (product_id,)).fetchone() is not None
 
 
 def _sellable_stock(cur, product_id: int) -> float:
-    """Sum of remaining qty over Approved, non-expired lots (what can actually ship)."""
+    """Sum of remaining qty over Approved, non-expired lots."""
     row = cur.execute(
         "SELECT COALESCE(SUM(quantity_remaining), 0) AS s FROM product_batches "
         "WHERE product_id = ? AND qc_status = 'Approved' "
@@ -242,19 +240,20 @@ def _sellable_stock(cur, product_id: int) -> float:
 def _sync_current_stock(cur, product_id: int) -> None:
     """Mirror products.current_stock = sellable lot stock (batch-tracked products only)."""
     if _uses_batches(cur, product_id):
-        cur.execute("UPDATE products SET current_stock = ? WHERE product_id = ?",
-                    (_sellable_stock(cur, product_id), product_id))
+        cur.execute(
+            "UPDATE products SET current_stock = ? WHERE product_id = ?",
+            (_sellable_stock(cur, product_id), product_id),
+        )
 
 
 def _audit(cur, action: str, entity: str = None, entity_id: str = None, detail: str = None) -> None:
     """Append an audit-trail row (DRAP/GMP audit readiness)."""
-    cur.execute("INSERT INTO audit_log (action, entity, entity_id, detail) VALUES (?, ?, ?, ?)",
-                (action, entity, entity_id, detail))
+    cur.execute(
+        "INSERT INTO audit_log (action, entity, entity_id, detail) VALUES (?, ?, ?, ?)",
+        (action, entity, entity_id, detail),
+    )
 
 
-# Live-computed effective stock: for batch-tracked products it is the sellable
-# lot total; otherwise the legacy manual current_stock. Keeps the dashboard and
-# low-stock alerts accurate even as lots expire over time (no write needed).
 _EFFECTIVE_STOCK_SQL = """
     SELECT p.product_id, p.product_name, p.fixed_net_trade_price, p.packing_unit,
            p.min_stock_alert_level, p.created_at,
@@ -280,8 +279,8 @@ _EFFECTIVE_STOCK_SQL = """
 def create_party(party: PartyIn):
     if not (party.is_supplier or party.is_recipient):
         raise HTTPException(status_code=400, detail="A party must be a Supplier, a Recipient, or both.")
-    party_type = "Recipient" if party.is_recipient else "Supplier"   # safe legacy/derived value
-    with get_connection() as conn:  # sqlite3 connection is a context manager: commits/rolls back
+    party_type = "Recipient" if party.is_recipient else "Supplier"
+    with get_connection() as conn:
         try:
             conn.execute(
                 "INSERT INTO parties (party_code, party_name, address, city, party_type, is_supplier, is_recipient) "
@@ -330,8 +329,8 @@ def update_party(party_code: str, party: PartyUpdate):
         is_rec = sets.get("is_recipient", row["is_recipient"])
         if not (is_sup or is_rec):
             raise HTTPException(status_code=400, detail="A party must remain a Supplier, a Recipient, or both.")
-        sets["party_type"] = "Recipient" if is_rec else "Supplier"   # keep legacy value valid
-        assignments = ", ".join(f"{k} = ?" for k in sets)
+        sets["party_type"] = "Recipient" if is_rec else "Supplier"
+        assignments = _safe_set_clause(sets, _ALLOWED_PARTY_COLS)
         conn.execute(f"UPDATE parties SET {assignments} WHERE party_code = ?", (*sets.values(), party_code))
         _audit(conn, "PARTY_EDIT", "party", party_code, "Party details updated")
     return {"detail": "Party updated."}
@@ -380,7 +379,6 @@ def list_products():
 
 @app.get("/products/low-stock", tags=["Products"])
 def low_stock_alerts():
-    """Products at or below their Min Stock Alert Level (uses live effective stock)."""
     with get_connection() as conn:
         rows = conn.execute(
             _EFFECTIVE_STOCK_SQL +
@@ -415,7 +413,7 @@ def update_product(product_id: int, product: ProductUpdate):
     fields = product.model_dump(exclude_unset=True)
     if not fields:
         raise HTTPException(status_code=400, detail="No fields to update.")
-    assignments = ", ".join(f"{k} = ?" for k in fields)
+    assignments = _safe_set_clause(fields, _ALLOWED_PRODUCT_COLS)
     with get_connection() as conn:
         cur = conn.execute(
             f"UPDATE products SET {assignments} WHERE product_id = ?",
@@ -429,22 +427,27 @@ def update_product(product_id: int, product: ProductUpdate):
 
 @app.post("/products/{product_id}/stock-in", tags=["Products"])
 def stock_in(product_id: int, movement: StockMovement):
-    """
-    Add finished goods to inventory (e.g. after a production run).
-
-    The spec only describes stock going DOWN at billing time; this endpoint lets
-    stock go UP so the finished-goods figure reflects reality.
-    """
+    """Add finished goods to inventory (legacy non-batch products only)."""
     with get_connection() as conn:
-        cur = conn.execute(
+        row = conn.execute("SELECT product_name FROM products WHERE product_id = ?", (product_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Product not found.")
+        if _uses_batches(conn, product_id):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"'{row['product_name']}' is batch-tracked. "
+                    "Add a new batch/lot instead so lot numbers and expiry dates stay accurate."
+                ),
+            )
+        conn.execute(
             "UPDATE products SET current_stock = current_stock + ? WHERE product_id = ?",
             (movement.quantity, product_id),
         )
-        if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Product not found.")
         new_stock = conn.execute(
             "SELECT current_stock FROM products WHERE product_id = ?", (product_id,)
         ).fetchone()["current_stock"]
+        _audit(conn, "STOCK_IN", "product", str(product_id), f"Added {movement.quantity} units to {row['product_name']}")
     return {"detail": "Stock added.", "product_id": product_id, "current_stock": new_stock}
 
 
@@ -478,7 +481,7 @@ def create_procurement_item(item: ProcurementIn):
         item_id = cur.lastrowid
         _audit(conn, "MATERIAL_CREATE", "material", str(item_id), f"Added material {item.material_name}")
         row = conn.execute("SELECT * FROM procurement_inventory WHERE item_id = ?", (item_id,)).fetchone()
-    return dict(row)  # includes auto-calculated quantity_left
+    return dict(row)
 
 
 @app.get("/procurement", tags=["Procurement"])
@@ -507,8 +510,7 @@ def update_procurement_item(item_id: int, item: ProcurementUpdate):
     fields = item.model_dump(exclude_unset=True)
     if not fields:
         raise HTTPException(status_code=400, detail="No fields to update.")
-    assignments = ", ".join(f"{k} = ?" for k in fields)
-    # keep updated_at fresh
+    assignments = _safe_set_clause(fields, _ALLOWED_PROCUREMENT_COLS)
     with get_connection() as conn:
         cur = conn.execute(
             f"UPDATE procurement_inventory SET {assignments}, updated_at = datetime('now','localtime') "
@@ -519,12 +521,11 @@ def update_procurement_item(item_id: int, item: ProcurementUpdate):
             raise HTTPException(status_code=404, detail="Procurement item not found.")
         _audit(conn, "MATERIAL_EDIT", "material", str(item_id), "Material updated")
         row = conn.execute("SELECT * FROM procurement_inventory WHERE item_id = ?", (item_id,)).fetchone()
-    return dict(row)  # quantity_left recomputed automatically
+    return dict(row)
 
 
 @app.post("/procurement/{item_id}/receive", tags=["Procurement"])
 def receive_material(item_id: int, movement: StockMovement):
-    """Add to 'Received' (a new delivery arrived). Left auto-updates."""
     with get_connection() as conn:
         cur = conn.execute(
             "UPDATE procurement_inventory SET received = received + ?, "
@@ -539,7 +540,6 @@ def receive_material(item_id: int, movement: StockMovement):
 
 @app.post("/procurement/{item_id}/use", tags=["Procurement"])
 def use_material(item_id: int, movement: StockMovement):
-    """Add to 'Used' (material consumed in production). Left auto-updates."""
     with get_connection() as conn:
         row = conn.execute("SELECT received, used FROM procurement_inventory WHERE item_id = ?", (item_id,)).fetchone()
         if row is None:
@@ -586,24 +586,7 @@ def _load_invoice(cur, sr_no: int) -> dict:
 
 @app.post("/invoices", status_code=201, tags=["Billing"])
 def create_invoice(payload: InvoiceCreate):
-    """
-    Create an Invoice (or Estimate) as a SINGLE ATOMIC TRANSACTION.
-
-    Steps:
-      1. Validate the party.
-      2. Snapshot the previous balance IF the toggle is on (before posting).
-      3. Insert the header (auto Sr. # + auto Date).
-      4. For each line: rate = the line's unit_price when supplied, else the
-         product's catalogue fixed price. Net Amount = quantity * rate, insert
-         the line, and (for Invoices)
-         deduct Finished-Goods stock -- blocked if it would go negative unless
-         allow_negative_stock is true.
-      5. Write final totals: final_net_balance = subtotal (+ previous_balance).
-      6. For Invoices, post a ledger DEBIT for the subtotal and, when a payment
-         is collected at billing time, a matching CREDIT (real-time balance).
-
-    If anything fails, the whole transaction is rolled back.
-    """
+    """Create an Invoice (or Estimate) as a SINGLE ATOMIC TRANSACTION."""
     if not payload.items:
         raise HTTPException(status_code=400, detail="An invoice needs at least one line item.")
 
@@ -634,24 +617,20 @@ def create_invoice(payload: InvoiceCreate):
             if product is None:
                 raise HTTPException(status_code=404, detail=f"Product id {line.product_id} not found.")
 
-            # Rate = the typed per-line price when supplied, else the catalogue
-            # standard price. This lets billing follow the market without editing
-            # the product every time.
             if line.unit_price is not None:
                 rate = round(float(line.unit_price), 2)
                 if round(rate, 2) != round(float(product["fixed_net_trade_price"]), 2):
                     price_overrides += 1
             else:
                 rate = product["fixed_net_trade_price"]
-            net_amount = round(line.quantity * rate, 2)      # Net Amount = Quantity * Rate
+            net_amount = round(line.quantity * rate, 2)
             subtotal += net_amount
 
-            batch_number = line.batch_number   # legacy/manual defaults
+            batch_number = line.batch_number
             expiry_date = line.expiry_date
 
             if posts_to_accounts:
                 if _uses_batches(cur, line.product_id):
-                    # ---- AUTOMATIC FEFO: oldest unexpired, Approved lots first ----
                     lots = cur.execute(
                         "SELECT batch_id, lot_number, expiry_date, quantity_remaining FROM product_batches "
                         "WHERE product_id = ? AND qc_status = 'Approved' "
@@ -674,27 +653,46 @@ def create_invoice(payload: InvoiceCreate):
                         if remaining <= 0:
                             break
                         take = min(lot["quantity_remaining"], remaining)
-                        cur.execute("UPDATE product_batches SET quantity_remaining = quantity_remaining - ? WHERE batch_id = ?",
-                                    (take, lot["batch_id"]))
-                        cur.execute("INSERT INTO batch_allocations (batch_id, sr_no, product_id, quantity) VALUES (?, ?, ?, ?)",
-                                    (lot["batch_id"], sr_no, line.product_id, round(take, 4)))
+                        cur.execute(
+                            "UPDATE product_batches SET quantity_remaining = quantity_remaining - ? WHERE batch_id = ?",
+                            (take, lot["batch_id"]),
+                        )
+                        cur.execute(
+                            "INSERT INTO batch_allocations (batch_id, sr_no, product_id, quantity) VALUES (?, ?, ?, ?)",
+                            (lot["batch_id"], sr_no, line.product_id, round(take, 4)),
+                        )
                         used.append(lot)
                         remaining = round(remaining - take, 4)
-                    if used:  # auto-fill the line's batch #/expiry from the lot(s) drawn
+
+                    # If allow_negative_stock was explicitly enabled and exceeded batch stock,
+                    # deduct the unallocated remainder from the last lot so stock reflects reality.
+                    if remaining > 0 and payload.allow_negative_stock and lots:
+                        last_lot = lots[-1]
+                        cur.execute(
+                            "UPDATE product_batches SET quantity_remaining = quantity_remaining - ? WHERE batch_id = ?",
+                            (remaining, last_lot["batch_id"]),
+                        )
+                        cur.execute(
+                            "INSERT INTO batch_allocations (batch_id, sr_no, product_id, quantity) VALUES (?, ?, ?, ?)",
+                            (last_lot["batch_id"], sr_no, line.product_id, round(remaining, 4)),
+                        )
+
+                    if used:
                         batch_number = ", ".join(dict.fromkeys(l["lot_number"] for l in used))
                         exps = [l["expiry_date"] for l in used if l["expiry_date"]]
                         expiry_date = min(exps) if exps else None
                     _sync_current_stock(cur, line.product_id)
                 else:
-                    # ---- legacy single-number stock (products without lots) ----
                     if product["current_stock"] < line.quantity and not payload.allow_negative_stock:
                         raise HTTPException(
                             status_code=400,
                             detail=(f"Insufficient stock for '{product['product_name']}': "
                                     f"have {product['current_stock']}, need {line.quantity}."),
                         )
-                    cur.execute("UPDATE products SET current_stock = current_stock - ? WHERE product_id = ?",
-                                (line.quantity, line.product_id))
+                    cur.execute(
+                        "UPDATE products SET current_stock = current_stock - ? WHERE product_id = ?",
+                        (line.quantity, line.product_id),
+                    )
 
             cur.execute(
                 "INSERT INTO invoice_items (sr_no, product_id, quantity, rate, batch_number, expiry_date, net_amount) "
@@ -704,13 +702,13 @@ def create_invoice(payload: InvoiceCreate):
 
         subtotal = round(subtotal, 2)
         final_net_balance = round(subtotal + previous_balance, 2)
-        cur.execute("UPDATE invoices SET subtotal = ?, final_net_balance = ? WHERE sr_no = ?",
-                    (subtotal, final_net_balance, sr_no))
+        cur.execute(
+            "UPDATE invoices SET subtotal = ?, final_net_balance = ? WHERE sr_no = ?",
+            (subtotal, final_net_balance, sr_no),
+        )
 
         received = round(float(payload.amount_received or 0), 2)
         if posts_to_accounts:
-            # DEBIT the goods billed, then CREDIT any payment collected now -> the
-            # party balance updates in real time (net effect = subtotal - received).
             cur.execute(
                 "INSERT INTO customer_ledger (party_code, description, debit, credit, ref_sr_no) VALUES (?, ?, ?, 0, ?)",
                 (payload.party_code, f"{payload.document_type} #{sr_no}", subtotal, sr_no),
@@ -720,10 +718,15 @@ def create_invoice(payload: InvoiceCreate):
                     "INSERT INTO customer_ledger (party_code, description, debit, credit, ref_sr_no) VALUES (?, ?, 0, ?, ?)",
                     (payload.party_code, f"Payment received on Invoice #{sr_no}", received, sr_no),
                 )
-        _audit(cur, "INVOICE_CREATE" if posts_to_accounts else "ESTIMATE_CREATE", "invoice", str(sr_no),
-               f"{payload.document_type} #{sr_no} for {payload.party_code}; subtotal Rs. {subtotal}"
-               + (f"; received Rs. {received}" if received else "")
-               + (f"; {price_overrides} line(s) at a custom price" if price_overrides else ""))
+        _audit(
+            cur,
+            "INVOICE_CREATE" if posts_to_accounts else "ESTIMATE_CREATE",
+            "invoice",
+            str(sr_no),
+            f"{payload.document_type} #{sr_no} for {payload.party_code}; subtotal Rs. {subtotal}"
+            + (f"; received Rs. {received}" if received else "")
+            + (f"; {price_overrides} line(s) at a custom price" if price_overrides else ""),
+        )
 
         conn.commit()
         return _load_invoice(cur, sr_no)
@@ -757,37 +760,98 @@ def get_invoice(sr_no: int):
 @app.delete("/invoices/{sr_no}", tags=["Billing"])
 def void_invoice(sr_no: int):
     """
-    Void an invoice and REVERSE its side effects: restore Finished-Goods stock
-    and remove the ledger debit (Invoices only). Line items are removed via
-    ON DELETE CASCADE.
+    Void/Delete an invoice and cleanly reverse ALL its effects:
+      1. Block deletion if a Goods Return explicitly references this invoice
+         (delete the Goods Return first so stock/credits stay consistent).
+      2. Restore exact FEFO batch allocations (and legacy current_stock).
+      3. Remove ONLY this invoice's ledger debit and any at-billing cash receipt
+         (preserving any standalone payments made later).
+      4. Delete the invoice + line items, log audit trail, and return the
+         recalculated party balance so the UI updates immediately.
     """
     conn = get_connection()
     try:
         cur = conn.cursor()
+        cur.execute("BEGIN")
         inv = cur.execute("SELECT * FROM invoices WHERE sr_no = ?", (sr_no,)).fetchone()
         if inv is None:
-            raise HTTPException(status_code=404, detail="Invoice not found.")
+            raise HTTPException(status_code=404, detail=f"Invoice #{sr_no} not found.")
+
+        party = inv["party_code"]
+
+        # Guard: if a Goods Return was logged against this invoice, require deleting the return first
+        linked_ret = cur.execute(
+            "SELECT return_id FROM goods_returns WHERE ref_sr_no = ? LIMIT 1", (sr_no,)
+        ).fetchone()
+        if linked_ret is not None:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Invoice #{sr_no} has a linked Goods Return (#{linked_ret['return_id']}). "
+                    "Delete that Goods Return first so returned stock and credit notes stay balanced."
+                ),
+            )
+
+        affected_products = [
+            r["product_id"]
+            for r in cur.execute("SELECT DISTINCT product_id FROM invoice_items WHERE sr_no = ?", (sr_no,)).fetchall()
+        ]
 
         if inv["document_type"] == "Invoice":
-            # 1) restore lot quantities from recorded FEFO allocations
-            for al in cur.execute("SELECT batch_id, quantity FROM batch_allocations WHERE sr_no = ?", (sr_no,)).fetchall():
-                cur.execute("UPDATE product_batches SET quantity_remaining = quantity_remaining + ? WHERE batch_id = ?",
-                            (al["quantity"], al["batch_id"]))
+            # 1) Restore exact lot quantities from recorded FEFO allocations
+            allocations = cur.execute(
+                "SELECT batch_id, product_id, quantity FROM batch_allocations WHERE sr_no = ?", (sr_no,)
+            ).fetchall()
+            allocated_by_product = {}
+            for al in allocations:
+                cur.execute(
+                    "UPDATE product_batches SET quantity_remaining = quantity_remaining + ? WHERE batch_id = ?",
+                    (al["quantity"], al["batch_id"]),
+                )
+                allocated_by_product[al["product_id"]] = (
+                    allocated_by_product.get(al["product_id"], 0.0) + float(al["quantity"] or 0)
+                )
             cur.execute("DELETE FROM batch_allocations WHERE sr_no = ?", (sr_no,))
-            # 2) restore legacy stock for products without lots
-            for it in cur.execute("SELECT product_id, quantity FROM invoice_items WHERE sr_no = ?", (sr_no,)).fetchall():
-                if not _uses_batches(cur, it["product_id"]):
-                    cur.execute("UPDATE products SET current_stock = current_stock + ? WHERE product_id = ?",
-                                (it["quantity"], it["product_id"]))
-            # 3) remove the A/R debit, then resync batch-tracked mirrors
-            cur.execute("DELETE FROM customer_ledger WHERE ref_sr_no = ?", (sr_no,))
-            for it in cur.execute("SELECT DISTINCT product_id FROM invoice_items WHERE sr_no = ?", (sr_no,)).fetchall():
-                _sync_current_stock(cur, it["product_id"])
 
-        cur.execute("DELETE FROM invoices WHERE sr_no = ?", (sr_no,))  # cascades invoice_items + allocations
-        _audit(cur, "INVOICE_VOID", "invoice", str(sr_no), "Voided; stock and ledger reversed")
+            # 2) Restore stock for items without batch allocations (legacy products or unallocated items)
+            for it in cur.execute("SELECT product_id, quantity FROM invoice_items WHERE sr_no = ?", (sr_no,)).fetchall():
+                pid = it["product_id"]
+                if pid not in allocated_by_product and not _uses_batches(cur, pid):
+                    cur.execute(
+                        "UPDATE products SET current_stock = current_stock + ? WHERE product_id = ?",
+                        (it["quantity"], pid),
+                    )
+
+            # 3) Remove ONLY the invoice's billing debit and its at-billing payment row
+            cur.execute(
+                "DELETE FROM customer_ledger WHERE ref_sr_no = ? AND (debit > 0 OR description LIKE ?)",
+                (sr_no, f"Payment received on Invoice #{sr_no}%"),
+            )
+            # If any standalone row still pointed to ref_sr_no, detach its ref_sr_no instead of deleting money received
+            cur.execute("UPDATE customer_ledger SET ref_sr_no = NULL WHERE ref_sr_no = ?", (sr_no,))
+
+            # 4) Resync batch-tracked product mirrors
+            for pid in affected_products:
+                _sync_current_stock(cur, pid)
+
+        # Explicit child deletes + parent delete
+        cur.execute("DELETE FROM invoice_items WHERE sr_no = ?", (sr_no,))
+        cur.execute("DELETE FROM invoices WHERE sr_no = ?", (sr_no,))
+
+        _audit(
+            cur,
+            "INVOICE_VOID",
+            "invoice",
+            str(sr_no),
+            f"Deleted {inv['document_type']} #{sr_no} ({party}, Rs. {inv['subtotal']}); stock and ledger reversed",
+        )
         conn.commit()
-        return {"detail": f"Invoice #{sr_no} voided; stock and ledger reversed."}
+        new_balance = _get_balance(cur, party)
+        return {
+            "detail": f"{inv['document_type']} #{sr_no} deleted; stock and ledger reversed.",
+            "party_code": party,
+            "balance": new_balance,
+        }
     except HTTPException:
         conn.rollback()
         raise
@@ -801,7 +865,6 @@ def void_invoice(sr_no: int):
 # ---- Accounts Receivable ---------------------------------------------------
 @app.post("/payments", status_code=201, tags=["Accounts Receivable"])
 def receive_payment(payload: PaymentCreate):
-    """Log a manual payment (Cash / Bank / Cheque) as a ledger CREDIT."""
     with get_connection() as conn:
         _require_party(conn, payload.party_code)
         conn.execute(
@@ -818,32 +881,29 @@ def receive_payment(payload: PaymentCreate):
 
 @app.post("/ledger/{party_code}/adjust", status_code=201, tags=["Accounts Receivable"])
 def adjust_balance(party_code: str, adj: BalanceAdjust):
-    """
-    Manual balance override for non-cash barters / alternative settlements
-    (e.g. trading raw materials or assets). Posts a debit or credit with a
-    free-text description so the ledger stays fully explainable.
-    """
     with get_connection() as conn:
         _require_party(conn, party_code)
         debit = adj.amount if adj.direction == "debit" else 0
         credit = adj.amount if adj.direction == "credit" else 0
-        # Only 'Cash'/'Bank'/'Cheque' satisfy the legacy payment_mode CHECK, so map
-        # what we can and let txn_type carry the full truth (Barter / Advance).
         mode = {"Cash": "Cash", "Bank Transfer": "Bank"}.get(adj.txn_type)
         conn.execute(
             "INSERT INTO customer_ledger (party_code, entry_date, description, debit, credit, payment_mode, txn_type) "
             "VALUES (?, COALESCE(?, datetime('now','localtime')), ?, ?, ?, ?, ?)",
             (party_code, adj.date, f"[Adjustment] {adj.description}", debit, credit, mode, adj.txn_type),
         )
-        _audit(conn, "BALANCE_ADJUST", "party", party_code,
-               f"{adj.txn_type} {adj.direction} Rs. {adj.amount} — {adj.description}"
-               + (f" (dated {adj.date})" if adj.date else ""))
+        _audit(
+            conn,
+            "BALANCE_ADJUST",
+            "party",
+            party_code,
+            f"{adj.txn_type} {adj.direction} Rs. {adj.amount} — {adj.description}"
+            + (f" (dated {adj.date})" if adj.date else ""),
+        )
         balance = _get_balance(conn, party_code)
     return {"detail": "Balance adjusted.", "party_code": party_code, "balance": balance}
 
 
 def _fmtnum(n) -> str:
-    """Compact number for timeline summaries: 13 not 13.0, 2.5 stays 2.5."""
     try:
         f = float(n)
     except (TypeError, ValueError):
@@ -852,12 +912,7 @@ def _fmtnum(n) -> str:
 
 
 def _build_ledger(cur, party_code: str):
-    """
-    Assemble the party's complete event timeline and compute running balances.
-
-    Returns ``(entries, closing_balance)``. Shared by the ledger view AND by the
-    PDF/Excel exports, so the three can never disagree.
-    """
+    """Assemble the party's complete event timeline and compute running balances dynamically."""
     rows = cur.execute(
         "SELECT * FROM customer_ledger WHERE party_code = ? ORDER BY entry_id", (party_code,)
     ).fetchall()
@@ -865,12 +920,12 @@ def _build_ledger(cur, party_code: str):
     inv_cache = {}
 
     def _invoice_meta(sr):
-        """(itemized summary incl. batch numbers, invoice_date, doc type, product names)."""
         if sr not in inv_cache:
             items = cur.execute(
                 "SELECT p.product_name, ii.quantity, ii.batch_number FROM invoice_items ii "
                 "JOIN products p ON p.product_id = ii.product_id WHERE ii.sr_no = ? ORDER BY ii.item_id",
-                (sr,)).fetchall()
+                (sr,),
+            ).fetchall()
             bits = []
             for it in items:
                 s = f"{it['product_name']} x{_fmtnum(it['quantity'])}"
@@ -891,9 +946,12 @@ def _build_ledger(cur, party_code: str):
         ritems = cur.execute(
             "SELECT p.product_name, gi.quantity FROM goods_return_items gi "
             "JOIN products p ON p.product_id = gi.product_id WHERE gi.return_id = ? ORDER BY gi.id",
-            (rr["return_id"],)).fetchall()
+            (rr["return_id"],),
+        ).fetchall()
         returns_meta[rr["return_id"]] = {
-            "date": rr["return_date"], "created_at": rr["created_at"], "reason": rr["reason"],
+            "date": rr["return_date"],
+            "created_at": rr["created_at"],
+            "reason": rr["reason"],
             "products": "; ".join(f"{x['product_name']} x{_fmtnum(x['quantity'])}" for x in ritems),
         }
 
@@ -951,17 +1009,21 @@ def _build_ledger(cur, party_code: str):
         e["doc_id"] = doc_id
         e["doc_ref"] = doc_ref
         e["details"] = details
-        # Only standalone manual rows are individually deletable; invoice/return
-        # linked rows must be removed by deleting their source document.
-        e["deletable"] = bool(m_adj or (e.get("payment_mode") and not sr))
+        e["deletable"] = bool(
+            m_adj
+            or (e.get("payment_mode") and not sr)
+            or (sr and not desc.startswith("Payment received on"))
+        )
         if sr:
-            e["products"] = _invoice_meta(sr)[3]      # legacy key kept for exports
+            e["products"] = _invoice_meta(sr)[3]
         entries.append(e)
 
     for ch in cur.execute("SELECT * FROM challans WHERE party_code = ? ORDER BY challan_id", (party_code,)).fetchall():
         items = cur.execute(
             "SELECT description, cartons, qty_per_carton, quantity FROM challan_items "
-            "WHERE challan_id = ? ORDER BY id", (ch["challan_id"],)).fetchall()
+            "WHERE challan_id = ? ORDER BY id",
+            (ch["challan_id"],),
+        ).fetchall()
         bits, tot_cartons = [], 0.0
         for it in items:
             s = it["description"]
@@ -987,7 +1049,6 @@ def _build_ledger(cur, party_code: str):
             "details": detail, "non_financial": True, "deletable": True,
         })
 
-    # STRICT chronological order: date ASC, then created_at / timestamp ASC.
     entries.sort(key=lambda x: ((x.get("date") or ""), (x.get("sort_created") or "")))
     running = 0.0
     for e in entries:
@@ -997,7 +1058,6 @@ def _build_ledger(cur, party_code: str):
 
 
 def _filter_ledger(entries, date_from=None, date_to=None, doc_type=None, q=None):
-    """Date-range / document-type / free-text filters for display AND export."""
     out = entries
     if date_from:
         out = [e for e in out if (e.get("date") or "") >= date_from]
@@ -1028,19 +1088,6 @@ def get_ledger(
     doc_type: Optional[str] = None,
     q: Optional[str] = None,
 ):
-    """
-    TRUE UNIFIED CUSTOMER LEDGER -- an event-driven timeline aggregating every
-    record linked to this party from every table:
-
-        1. Advances / Payments / Adjustments  (customer_ledger manual rows)
-        2. Sales Invoices                     (itemized products + batch numbers)
-        3. Delivery Challans                  (carton counts, items, bilty ref)
-        4. Goods Returns                      (products, reason, credit amount)
-
-    Sorted strictly by ``date ASC, created_at ASC``. The running balance is
-    computed over the WHOLE timeline first, so filtering never distorts it;
-    filters are applied afterwards for display/export only.
-    """
     with get_connection() as conn:
         _require_party(conn, party_code)
         entries, closing = _build_ledger(conn, party_code)
@@ -1057,14 +1104,7 @@ def get_ledger(
 
 @app.delete("/ledger/entry/{entry_id}", tags=["Accounts Receivable"])
 def delete_ledger_entry(entry_id: int):
-    """
-    HARD-DELETE a standalone manual ledger row (advance / payment / adjustment)
-    and recalculate the party's balance.
-
-    Invoice- and return-linked rows are refused: those must be removed by
-    deleting their source document, otherwise the document would survive with
-    its financial effect silently stripped out.
-    """
+    """HARD-DELETE a standalone manual ledger row (advance / payment / adjustment) and recalculate balance."""
     conn = get_connection()
     try:
         cur = conn.cursor()
@@ -1074,24 +1114,39 @@ def delete_ledger_entry(entry_id: int):
             raise HTTPException(status_code=404, detail=f"Ledger entry #{entry_id} not found.")
         desc = row["description"] or ""
         if row["ref_sr_no"] is not None:
-            raise HTTPException(status_code=400, detail=(
-                f"Entry #{entry_id} belongs to Invoice #{row['ref_sr_no']}. "
-                "Delete/void that invoice instead so stock and totals stay consistent."))
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Entry #{entry_id} belongs to Invoice #{row['ref_sr_no']}. "
+                    "Delete/void that invoice instead so stock and totals stay consistent."
+                ),
+            )
         if desc.startswith("[Goods Return #"):
-            raise HTTPException(status_code=400, detail=(
-                "This credit note belongs to a Goods Return. Delete the Goods Return instead "
-                "so the returned stock is also reversed."))
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "This credit note belongs to a Goods Return. Delete the Goods Return instead "
+                    "so the returned stock is also reversed."
+                ),
+            )
         party = row["party_code"]
         cur.execute("DELETE FROM customer_ledger WHERE entry_id = ?", (entry_id,))
-        _audit(cur, "LEDGER_ENTRY_DELETE", "party", party,
-               f"Deleted ledger entry #{entry_id}: {desc} (debit {row['debit']}, credit {row['credit']})")
+        _audit(
+            cur,
+            "LEDGER_ENTRY_DELETE",
+            "party",
+            party,
+            f"Deleted ledger entry #{entry_id}: {desc} (debit {row['debit']}, credit {row['credit']})",
+        )
         conn.commit()
         balance = _get_balance(cur, party)
         return {"detail": f"Ledger entry #{entry_id} deleted.", "party_code": party, "balance": balance}
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception as e:
-        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to delete ledger entry: {e}")
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to delete ledger entry: {e}")
     finally:
         conn.close()
 
@@ -1105,26 +1160,19 @@ def get_balance(party_code: str):
 
 @app.get("/", include_in_schema=False)
 def serve_ui():
-    """Serve the single-page dashboard UI (templates/index.html)."""
     index_path = resource_path(os.path.join("templates", "index.html"))
     if os.path.exists(index_path):
         return FileResponse(index_path)
-    # Fallback for an API-only deployment where the template isn't bundled.
     return {"app": app.title, "version": app.version, "docs": "/docs"}
 
 
 @app.get("/api/info", tags=["Meta"])
 def api_info():
-    """Lightweight metadata endpoint (the UI pings this to check connectivity)."""
     return {"app": app.title, "version": app.version, "docs": "/docs"}
 
 
 # ===========================================================================
 # EXPORTS -- offline PDF (fpdf2) and Excel (openpyxl)
-# ---------------------------------------------------------------------------
-# All generation is server-side and fully offline. The desktop app fetches the
-# bytes and hands them to the pywebview Save As dialog; a plain browser falls
-# back to a normal download.
 # ===========================================================================
 class InvoiceExportItem(BaseModel):
     product_id: Optional[int] = None
@@ -1166,24 +1214,26 @@ def _attach(filename: str) -> dict:
 
 @app.post("/export/invoice/pdf", tags=["Export"])
 def export_invoice_pdf(doc: InvoiceExport):
-    """Render the active Invoice/Challan to a clean A4 PDF."""
     pdf_bytes = exports.invoice_pdf(doc.model_dump())
     name = f"{doc.document_type}_{doc.sr_no or 'draft'}.pdf"
     return Response(content=pdf_bytes, media_type="application/pdf", headers=_attach(name))
 
 
 @app.get("/export/ledger/{party_code}/pdf", tags=["Export"])
-def export_ledger_pdf(party_code: str, date_from: Optional[str] = None, date_to: Optional[str] = None,
-                      doc_type: Optional[str] = None, q: Optional[str] = None):
-    """Export the unified timeline, honouring the same filters as the on-screen view."""
+def export_ledger_pdf(
+    party_code: str, date_from: Optional[str] = None, date_to: Optional[str] = None,
+    doc_type: Optional[str] = None, q: Optional[str] = None,
+):
     data = get_ledger(party_code, date_from, date_to, doc_type, q)
     pdf_bytes = exports.ledger_pdf(party_code, _party_name(party_code), data["entries"], data["closing_balance"])
     return Response(content=pdf_bytes, media_type="application/pdf", headers=_attach(f"Ledger_{party_code}.pdf"))
 
 
 @app.get("/export/ledger/{party_code}/excel", tags=["Export"])
-def export_ledger_excel(party_code: str, date_from: Optional[str] = None, date_to: Optional[str] = None,
-                        doc_type: Optional[str] = None, q: Optional[str] = None):
+def export_ledger_excel(
+    party_code: str, date_from: Optional[str] = None, date_to: Optional[str] = None,
+    doc_type: Optional[str] = None, q: Optional[str] = None,
+):
     data = get_ledger(party_code, date_from, date_to, doc_type, q)
     xlsx = exports.ledger_xlsx(party_code, _party_name(party_code), data["entries"], data["closing_balance"])
     return Response(content=xlsx, media_type=_XLSX_MIME, headers=_attach(f"Ledger_{party_code}.xlsx"))
@@ -1191,17 +1241,13 @@ def export_ledger_excel(party_code: str, date_from: Optional[str] = None, date_t
 
 @app.get("/export/procurement/excel", tags=["Export"])
 def export_procurement_excel(category: Optional[str] = None):
-    items = list_procurement(category)  # reuse the procurement query
+    items = list_procurement(category)
     xlsx = exports.procurement_xlsx(items)
     return Response(content=xlsx, media_type=_XLSX_MIME, headers=_attach("Procurement.xlsx"))
 
 
 # ===========================================================================
 # PRODUCTION PLANNING & BILL OF MATERIALS
-# ---------------------------------------------------------------------------
-# Per-unit recipes (product_compositions) drive a material-explosion engine:
-# a production queue (product + target qty) is expanded into total raw-material
-# requirements and costs. All computation is server-side for integrity.
 # ===========================================================================
 class CompositionComponent(BaseModel):
     material_id: int
@@ -1231,7 +1277,6 @@ def _require_product(cur, product_id: int) -> str:
 
 @app.get("/products/{product_id}/composition", tags=["Production"])
 def get_composition(product_id: int):
-    """The saved per-unit recipe for a product (materials joined for display)."""
     with get_connection() as conn:
         name = _require_product(conn, product_id)
         rows = conn.execute(
@@ -1248,12 +1293,10 @@ def get_composition(product_id: int):
 
 @app.put("/products/{product_id}/composition", tags=["Production"])
 def save_composition(product_id: int, payload: CompositionSave):
-    """Replace the entire per-unit recipe for a product, atomically."""
     conn = get_connection()
     try:
         cur = conn.cursor()
         _require_product(cur, product_id)
-        # data safety: every referenced material must exist in procurement inventory
         for comp in payload.components:
             if cur.execute("SELECT 1 FROM procurement_inventory WHERE item_id = ?", (comp.material_id,)).fetchone() is None:
                 raise HTTPException(status_code=404, detail=f"Material id {comp.material_id} not found in procurement inventory.")
@@ -1277,7 +1320,6 @@ def save_composition(product_id: int, payload: CompositionSave):
 
 
 def _compute_production_plan(queue: List[ProductionQueueItem]) -> dict:
-    """Explode a production queue against saved recipes into material totals + cost."""
     if not queue:
         raise HTTPException(status_code=400, detail="The production queue is empty.")
     lines = []
@@ -1347,7 +1389,7 @@ def export_production_excel(req: ProductionPlanRequest):
 
 
 # ===========================================================================
-# LOT / BATCH INVENTORY, QUALITY CONTROL, EXPIRY & AUDIT  (Layer 5)
+# LOT / BATCH INVENTORY, QUALITY CONTROL, EXPIRY & AUDIT
 # ===========================================================================
 QC_STATES = ("Quarantine", "Approved", "Rejected")
 
@@ -1382,7 +1424,8 @@ def _autolot(cur, batch_id: int) -> str:
 def _batch_row(cur, batch_id: int) -> dict:
     b = cur.execute(
         "SELECT b.*, p.product_name FROM product_batches b JOIN products p ON p.product_id = b.product_id "
-        "WHERE b.batch_id = ?", (batch_id,)
+        "WHERE b.batch_id = ?",
+        (batch_id,),
     ).fetchone()
     if b is None:
         raise HTTPException(status_code=404, detail="Batch not found.")
@@ -1391,11 +1434,6 @@ def _batch_row(cur, batch_id: int) -> dict:
 
 @app.post("/production/manufacture", status_code=201, tags=["Batches"])
 def manufacture_batch(req: ManufactureRequest):
-    """
-    Execute a manufacturing batch: (optionally) consume raw materials via the
-    BOM, then create a finished-goods lot. QUARANTINE GUARD: the new lot enters
-    as 'Quarantine' and cannot be sold until an operator approves it.
-    """
     conn = get_connection()
     try:
         cur = conn.cursor()
@@ -1406,7 +1444,8 @@ def manufacture_batch(req: ManufactureRequest):
             comps = cur.execute(
                 "SELECT c.material_id, c.required_quantity_per_unit, m.material_name, m.received, m.used "
                 "FROM product_compositions c JOIN procurement_inventory m ON m.item_id = c.material_id "
-                "WHERE c.parent_product_id = ?", (req.product_id,)
+                "WHERE c.parent_product_id = ?",
+                (req.product_id,),
             ).fetchall()
             needs, shortfalls = [], []
             for c in comps:
@@ -1418,8 +1457,10 @@ def manufacture_batch(req: ManufactureRequest):
             if shortfalls and not req.allow_material_shortfall:
                 raise HTTPException(status_code=400, detail="Insufficient raw materials: " + "; ".join(shortfalls))
             for mid, need, mname in needs:
-                cur.execute("UPDATE procurement_inventory SET used = used + ?, updated_at = datetime('now','localtime') WHERE item_id = ?",
-                            (need, mid))
+                cur.execute(
+                    "UPDATE procurement_inventory SET used = used + ?, updated_at = datetime('now','localtime') WHERE item_id = ?",
+                    (need, mid),
+                )
                 consumed.append({"material_id": mid, "material_name": mname, "consumed": need})
 
         cur.execute(
@@ -1433,23 +1474,36 @@ def manufacture_batch(req: ManufactureRequest):
         if not req.lot_number:
             cur.execute("UPDATE product_batches SET lot_number = ? WHERE batch_id = ?", (lot, batch_id))
 
-        _sync_current_stock(cur, req.product_id)  # Quarantine excluded -> stock unchanged (guard)
-        _audit(cur, "BATCH_PRODUCE", "batch", str(batch_id),
-               f"Produced {req.quantity} of {pname} as lot {lot} (Quarantine)")
+        _sync_current_stock(cur, req.product_id)
+        _audit(
+            cur,
+            "BATCH_PRODUCE",
+            "batch",
+            str(batch_id),
+            f"Produced {req.quantity} of {pname} as lot {lot} (Quarantine)",
+        )
         conn.commit()
-        return {"batch_id": batch_id, "product_id": req.product_id, "product_name": pname,
-                "lot_number": lot, "quantity": req.quantity, "qc_status": "Quarantine", "consumed": consumed}
+        return {
+            "batch_id": batch_id,
+            "product_id": req.product_id,
+            "product_name": pname,
+            "lot_number": lot,
+            "quantity": req.quantity,
+            "qc_status": "Quarantine",
+            "consumed": consumed,
+        }
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception as e:
-        conn.rollback(); raise HTTPException(status_code=500, detail=f"Manufacture failed: {e}")
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Manufacture failed: {e}")
     finally:
         conn.close()
 
 
 @app.post("/products/{product_id}/batches", status_code=201, tags=["Batches"])
 def add_batch(product_id: int, req: BatchCreate):
-    """Manually register a lot (e.g. opening/received stock). Defaults to Quarantine."""
     conn = get_connection()
     try:
         cur = conn.cursor()
@@ -1469,9 +1523,11 @@ def add_batch(product_id: int, req: BatchCreate):
         conn.commit()
         return _batch_row(cur, batch_id)
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception as e:
-        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to add batch: {e}")
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to add batch: {e}")
     finally:
         conn.close()
 
@@ -1483,17 +1539,20 @@ def list_product_batches(product_id: int):
         return _rows(conn.execute(
             "SELECT b.*, p.product_name FROM product_batches b JOIN products p ON p.product_id = b.product_id "
             "WHERE b.product_id = ? ORDER BY CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date, batch_id",
-            (product_id,)))
+            (product_id,),
+        ))
 
 
 @app.get("/batches", tags=["Batches"])
 def list_batches(qc_status: Optional[str] = None, product_id: Optional[int] = None):
-    q = ("SELECT b.*, p.product_name FROM product_batches b JOIN products p ON p.product_id = b.product_id")
+    q = "SELECT b.*, p.product_name FROM product_batches b JOIN products p ON p.product_id = b.product_id"
     where, args = [], []
     if qc_status:
-        where.append("b.qc_status = ?"); args.append(qc_status)
+        where.append("b.qc_status = ?")
+        args.append(qc_status)
     if product_id:
-        where.append("b.product_id = ?"); args.append(product_id)
+        where.append("b.product_id = ?")
+        args.append(product_id)
     if where:
         q += " WHERE " + " AND ".join(where)
     q += " ORDER BY CASE WHEN b.expiry_date IS NULL THEN 1 ELSE 0 END, b.expiry_date, b.batch_id"
@@ -1503,21 +1562,27 @@ def list_batches(qc_status: Optional[str] = None, product_id: Optional[int] = No
 
 @app.patch("/batches/{batch_id}/qc", tags=["Batches"])
 def set_batch_qc(batch_id: int, req: QCUpdate):
-    """Move a lot between Quarantine / Approved / Rejected. Only Approved lots ship."""
     conn = get_connection()
     try:
         cur = conn.cursor()
         b = _batch_row(cur, batch_id)
         cur.execute("UPDATE product_batches SET qc_status = ? WHERE batch_id = ?", (req.qc_status, batch_id))
         _sync_current_stock(cur, b["product_id"])
-        _audit(cur, "QC_CHANGE", "batch", str(batch_id),
-               f"Lot {b['lot_number']} ({b['product_name']}): {b['qc_status']} -> {req.qc_status}")
+        _audit(
+            cur,
+            "QC_CHANGE",
+            "batch",
+            str(batch_id),
+            f"Lot {b['lot_number']} ({b['product_name']}): {b['qc_status']} -> {req.qc_status}",
+        )
         conn.commit()
         return _batch_row(cur, batch_id)
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception as e:
-        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to update QC status: {e}")
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to update QC status: {e}")
     finally:
         conn.close()
 
@@ -1528,14 +1593,15 @@ def _batch_trace(cur, batch_id: int) -> dict:
         "SELECT a.sr_no, a.quantity, a.allocated_at, i.invoice_date, i.party_code, pt.party_name "
         "FROM batch_allocations a JOIN invoices i ON i.sr_no = a.sr_no "
         "LEFT JOIN parties pt ON pt.party_code = i.party_code "
-        "WHERE a.batch_id = ? ORDER BY a.sr_no", (batch_id,))]
+        "WHERE a.batch_id = ? ORDER BY a.sr_no",
+        (batch_id,),
+    )]
     d["quantity_dispatched"] = round(sum(a["quantity"] for a in d["allocations"]), 4)
     return d
 
 
 @app.get("/batches/{batch_id}/trace", tags=["Batches"])
 def batch_trace(batch_id: int):
-    """Recall trace: this lot's details + every invoice/party that received it."""
     with get_connection() as conn:
         return _batch_trace(conn, batch_id)
 
@@ -1560,7 +1626,6 @@ def _expiry_report(cur, days: int):
 
 @app.get("/batches-expiry", tags=["Batches"])
 def expiry_report(days: int = 90):
-    """Near-expiry (within N days) and already-expired lots that still hold stock."""
     with get_connection() as conn:
         rows = _expiry_report(conn, days)
     return {"days": days, "count": len(rows), "rows": rows}
@@ -1572,63 +1637,69 @@ def audit_log(limit: int = 200):
         return _rows(conn.execute("SELECT * FROM audit_log ORDER BY log_id DESC LIMIT ?", (int(limit),)))
 
 
-# ---- Layer 5 exports (audit-ready records) --------------------------------
 @app.get("/export/batches/{batch_id}/trace/pdf", tags=["Batches"])
 def export_batch_trace_pdf(batch_id: int):
     with get_connection() as conn:
         data = _batch_trace(conn, batch_id)
-    return Response(content=exports.batch_trace_pdf(data), media_type="application/pdf",
-                    headers=_attach(f"BatchTrace_{data['lot_number']}.pdf"))
+    return Response(
+        content=exports.batch_trace_pdf(data),
+        media_type="application/pdf",
+        headers=_attach(f"BatchTrace_{data['lot_number']}.pdf"),
+    )
 
 
 @app.get("/export/batches/{batch_id}/trace/excel", tags=["Batches"])
 def export_batch_trace_excel(batch_id: int):
     with get_connection() as conn:
         data = _batch_trace(conn, batch_id)
-    return Response(content=exports.batch_trace_xlsx(data), media_type=_XLSX_MIME,
-                    headers=_attach(f"BatchTrace_{data['lot_number']}.xlsx"))
+    return Response(
+        content=exports.batch_trace_xlsx(data),
+        media_type=_XLSX_MIME,
+        headers=_attach(f"BatchTrace_{data['lot_number']}.xlsx"),
+    )
 
 
 @app.get("/export/expiry/pdf", tags=["Batches"])
 def export_expiry_pdf(days: int = 90):
     with get_connection() as conn:
         rows = _expiry_report(conn, days)
-    return Response(content=exports.expiry_pdf(rows, days), media_type="application/pdf",
-                    headers=_attach("Near_Expiry_Report.pdf"))
+    return Response(
+        content=exports.expiry_pdf(rows, days),
+        media_type="application/pdf",
+        headers=_attach("Near_Expiry_Report.pdf"),
+    )
 
 
 @app.get("/export/expiry/excel", tags=["Batches"])
 def export_expiry_excel(days: int = 90):
     with get_connection() as conn:
         rows = _expiry_report(conn, days)
-    return Response(content=exports.expiry_xlsx(rows, days), media_type=_XLSX_MIME,
-                    headers=_attach("Near_Expiry_Report.xlsx"))
+    return Response(
+        content=exports.expiry_xlsx(rows, days),
+        media_type=_XLSX_MIME,
+        headers=_attach("Near_Expiry_Report.xlsx"),
+    )
 
 
 @app.get("/export/audit/pdf", tags=["Audit"])
 def export_audit_pdf(limit: int = 500):
     with get_connection() as conn:
         rows = _rows(conn.execute("SELECT * FROM audit_log ORDER BY log_id DESC LIMIT ?", (int(limit),)))
-    return Response(content=exports.audit_pdf(rows), media_type="application/pdf",
-                    headers=_attach("Audit_Trail.pdf"))
+    return Response(content=exports.audit_pdf(rows), media_type="application/pdf", headers=_attach("Audit_Trail.pdf"))
 
 
 @app.get("/export/audit/excel", tags=["Audit"])
 def export_audit_excel(limit: int = 500):
     with get_connection() as conn:
         rows = _rows(conn.execute("SELECT * FROM audit_log ORDER BY log_id DESC LIMIT ?", (int(limit),)))
-    return Response(content=exports.audit_xlsx(rows), media_type=_XLSX_MIME,
-                    headers=_attach("Audit_Trail.xlsx"))
+    return Response(content=exports.audit_xlsx(rows), media_type=_XLSX_MIME, headers=_attach("Audit_Trail.xlsx"))
 
 
 # ===========================================================================
-# DELIVERY CHALLANS  (standalone shipping module)
+# DELIVERY CHALLANS
 # ===========================================================================
 class ChallanItemIn(BaseModel):
-    description: str = Field(..., min_length=1)   # hybrid: choose from lists OR type freely
-    # Finished-goods packaging: Total Qty = cartons * qty_per_carton. ``quantity``
-    # is the computed total; when cartons/qty_per_carton are omitted it can still
-    # be supplied directly (backwards compatible with older callers).
+    description: str = Field(..., min_length=1)
     cartons: Optional[float] = Field(None, ge=0)
     qty_per_carton: Optional[float] = Field(None, ge=0)
     quantity: Optional[float] = None
@@ -1642,7 +1713,7 @@ class ChallanItemIn(BaseModel):
 
 
 class ChallanCreate(BaseModel):
-    challan_date: Optional[str] = None   # defaults to today; editable for backdating
+    challan_date: Optional[str] = None
     party_code: Optional[str] = None
     consignee: Optional[str] = None
     address: Optional[str] = None
@@ -1661,7 +1732,6 @@ def _load_challan(cur, challan_id: int) -> dict:
         raise HTTPException(status_code=404, detail=f"Challan #{challan_id} not found.")
     d = dict(c)
     items = [dict(r) for r in cur.execute("SELECT * FROM challan_items WHERE challan_id = ? ORDER BY id", (challan_id,))]
-    # Attach the DRAP Reg. No. when a free-text line matches a known product name.
     for it in items:
         it["reg_no"] = ""
         prow = cur.execute(
@@ -1671,7 +1741,6 @@ def _load_challan(cur, challan_id: int) -> dict:
         if prow:
             it["reg_no"] = prow["drap_reg_no"]
     d["items"] = items
-    # Header-level packaging summary for the challan footer/print view.
     d["total_cartons"] = round(sum(float(i.get("cartons") or 0) for i in items), 2)
     d["total_quantity"] = round(sum(float(i.get("quantity") or 0) for i in items), 2)
     d["party_name"] = None
@@ -1684,7 +1753,6 @@ def _load_challan(cur, challan_id: int) -> dict:
 
 @app.post("/challans", status_code=201, tags=["Challan"])
 def create_challan(payload: ChallanCreate):
-    """Create a delivery challan: auto sequential Receipt # + live date, free-text lines."""
     if not payload.items:
         raise HTTPException(status_code=400, detail="A challan needs at least one line item.")
     conn = get_connection()
@@ -1697,7 +1765,7 @@ def create_challan(payload: ChallanCreate):
             (payload.challan_date, payload.party_code, payload.consignee, payload.address, payload.bilty_no,
              payload.packs, payload.shipper, payload.delivered_by, payload.received_by, payload.remarks),
         )
-        cid = cur.lastrowid   # sequential auto Receipt Number
+        cid = cur.lastrowid
         for it in payload.items:
             cur.execute(
                 "INSERT INTO challan_items (challan_id, description, cartons, qty_per_carton, quantity, unit, remarks) "
@@ -1708,9 +1776,11 @@ def create_challan(payload: ChallanCreate):
         conn.commit()
         return _load_challan(cur, cid)
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception as e:
-        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to create challan: {e}")
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to create challan: {e}")
     finally:
         conn.close()
 
@@ -1729,11 +1799,6 @@ def get_challan(challan_id: int):
 
 @app.delete("/challans/{challan_id}", tags=["Challan"])
 def delete_challan(challan_id: int):
-    """
-    HARD-DELETE a Delivery Challan and its line items (no orphan rows left).
-    Challans are non-financial, so no ledger reversal is needed -- but we still
-    return the party's recalculated balance so the UI can refresh consistently.
-    """
     conn = get_connection()
     try:
         cur = conn.cursor()
@@ -1742,8 +1807,6 @@ def delete_challan(challan_id: int):
         if ch is None:
             raise HTTPException(status_code=404, detail=f"Challan #{challan_id} not found.")
         party = ch["party_code"]
-        # Explicit child delete as well as the FK cascade -- belt and braces so no
-        # orphaned challan_items can survive even if FKs are ever disabled.
         cur.execute("DELETE FROM challan_items WHERE challan_id = ?", (challan_id,))
         cur.execute("DELETE FROM challans WHERE challan_id = ?", (challan_id,))
         _audit(cur, "CHALLAN_DELETE", "challan", str(challan_id), f"Deleted Delivery Challan #{challan_id}")
@@ -1751,9 +1814,11 @@ def delete_challan(challan_id: int):
         balance = _get_balance(cur, party) if party else 0.0
         return {"detail": f"Delivery Challan #{challan_id} deleted.", "party_code": party, "balance": balance}
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception as e:
-        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to delete challan: {e}")
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to delete challan: {e}")
     finally:
         conn.close()
 
@@ -1762,17 +1827,20 @@ def delete_challan(challan_id: int):
 def export_challan_pdf(challan_id: int):
     with get_connection() as conn:
         data = _load_challan(conn, challan_id)
-    return Response(content=exports.challan_pdf(data), media_type="application/pdf",
-                    headers=_attach(f"Challan_{challan_id}.pdf"))
+    return Response(
+        content=exports.challan_pdf(data),
+        media_type="application/pdf",
+        headers=_attach(f"Challan_{challan_id}.pdf"),
+    )
 
 
 # ===========================================================================
-# GOODS RETURNS  (Sales & Purchase Returns -> adjusting Credit Note)
+# GOODS RETURNS
 # ===========================================================================
 class GoodsReturnItemIn(BaseModel):
     product_id: int
     quantity: float = Field(..., gt=0)
-    rate: Optional[float] = Field(None, ge=0)   # credit rate; falls back to invoice/catalogue price
+    rate: Optional[float] = Field(None, ge=0)
 
 
 class GoodsReturnCreate(BaseModel):
@@ -1792,7 +1860,9 @@ def _load_return(cur, return_id: int) -> dict:
     d["items"] = [dict(x) for x in cur.execute(
         "SELECT gi.*, p.product_name FROM goods_return_items gi "
         "JOIN products p ON p.product_id = gi.product_id "
-        "WHERE gi.return_id = ? ORDER BY gi.id", (return_id,))]
+        "WHERE gi.return_id = ? ORDER BY gi.id",
+        (return_id,),
+    )]
     prow = cur.execute("SELECT party_name FROM parties WHERE party_code = ?", (d["party_code"],)).fetchone()
     d["party_name"] = prow["party_name"] if prow else None
     return d
@@ -1800,21 +1870,6 @@ def _load_return(cur, return_id: int) -> dict:
 
 @app.post("/returns", status_code=201, tags=["Returns"])
 def create_return(payload: GoodsReturnCreate):
-    """
-    Record a Goods Return as a single atomic transaction:
-      1. Validate the party (and optional source invoice).
-      2. Per line: credit rate = explicit rate, else the source invoice line's
-         rate, else the product's catalogue price. Net = quantity * rate.
-      3. Restock by REASON:
-           * Customer Return    -> back into SELLABLE stock (an Approved return
-             lot for batch-tracked products, else +current_stock).
-           * Damaged/Quarantine -> back into inventory but NON-sellable (a
-             Quarantine return lot; non-batch products are not restocked).
-           * Expired            -> written off (no stock change).
-      4. Post an adjusting CREDIT to the party's ledger for the total (reduces
-         what they owe). The ledger row is deliberately NOT linked to the source
-         invoice's ref_sr_no so voiding that invoice can't erase the return.
-    """
     if not payload.items:
         raise HTTPException(status_code=400, detail="A return needs at least one line item.")
     conn = get_connection()
@@ -1842,7 +1897,6 @@ def create_return(payload: GoodsReturnCreate):
             if product is None:
                 raise HTTPException(status_code=404, detail=f"Product id {line.product_id} not found.")
 
-            # rate precedence: explicit -> source invoice line -> catalogue price
             rate = None
             if line.rate is not None:
                 rate = float(line.rate)
@@ -1872,8 +1926,10 @@ def create_return(payload: GoodsReturnCreate):
                     restocked = 1 if resalable else 0
             else:
                 if resalable:
-                    cur.execute("UPDATE products SET current_stock = current_stock + ? WHERE product_id = ?",
-                                (line.quantity, line.product_id))
+                    cur.execute(
+                        "UPDATE products SET current_stock = current_stock + ? WHERE product_id = ?",
+                        (line.quantity, line.product_id),
+                    )
                     restocked = 1
 
             cur.execute(
@@ -1889,30 +1945,30 @@ def create_return(payload: GoodsReturnCreate):
             "INSERT INTO customer_ledger (party_code, description, debit, credit) VALUES (?, ?, 0, ?)",
             (payload.party_code, f"[Goods Return #{return_id}] {payload.reason}{ref_txt}", total),
         )
-        _audit(cur, "GOODS_RETURN", "return", str(return_id),
-               f"Return #{return_id} for {payload.party_code}; {payload.reason}; credit Rs. {total}")
+        _audit(
+            cur,
+            "GOODS_RETURN",
+            "return",
+            str(return_id),
+            f"Return #{return_id} for {payload.party_code}; {payload.reason}; credit Rs. {total}",
+        )
         conn.commit()
         result = _load_return(cur, return_id)
         result["balance"] = _get_balance(cur, payload.party_code)
         return result
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception as e:
-        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to record return: {e}")
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to record return: {e}")
     finally:
         conn.close()
 
 
 @app.delete("/returns/{return_id}", tags=["Returns"])
 def delete_return(return_id: int):
-    """
-    HARD-DELETE a Goods Return and fully reverse its side effects:
-      * remove the 'Return' lot(s) it created (batch-tracked products),
-      * subtract the quantity it added back to legacy current_stock,
-      * delete its adjusting CREDIT row from the ledger,
-      * delete the return + its items (items cascade).
-    Runs as one transaction, then recalculates the party balance.
-    """
+    """HARD-DELETE a Goods Return and reverse its stock/ledger effects safely."""
     conn = get_connection()
     try:
         cur = conn.cursor()
@@ -1924,33 +1980,52 @@ def delete_return(return_id: int):
 
         for it in cur.execute("SELECT * FROM goods_return_items WHERE return_id = ?", (return_id,)).fetchall():
             pid, qty = it["product_id"], it["quantity"]
-            # Reverse the lot this return created (lot_number was RET{id}-{product_id})
             lot = f"RET{return_id}-{pid}"
             existing = cur.execute(
-                "SELECT batch_id, quantity_remaining FROM product_batches WHERE product_id = ? AND lot_number = ?",
-                (pid, lot)).fetchone()
+                "SELECT batch_id, quantity_produced, quantity_remaining FROM product_batches "
+                "WHERE product_id = ? AND lot_number = ?",
+                (pid, lot),
+            ).fetchone()
             if existing is not None:
+                if float(existing["quantity_remaining"] or 0) < float(existing["quantity_produced"] or 0):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"Cannot delete Goods Return #{return_id}: units from returned lot '{lot}' "
+                            "have already been sold on a subsequent invoice."
+                        ),
+                    )
                 cur.execute("DELETE FROM product_batches WHERE batch_id = ?", (existing["batch_id"],))
                 _sync_current_stock(cur, pid)
             elif it["restocked"]:
-                # legacy (non-batch) product: pull the restocked units back out
                 cur.execute("UPDATE products SET current_stock = current_stock - ? WHERE product_id = ?", (qty, pid))
 
-        # Remove the adjusting credit note this return posted.
-        cur.execute("DELETE FROM customer_ledger WHERE party_code = ? AND description LIKE ?",
-                    (party, f"[Goods Return #{return_id}]%"))
+        cur.execute(
+            "DELETE FROM customer_ledger WHERE party_code = ? AND description LIKE ?",
+            (party, f"[Goods Return #{return_id}]%"),
+        )
         cur.execute("DELETE FROM goods_return_items WHERE return_id = ?", (return_id,))
         cur.execute("DELETE FROM goods_returns WHERE return_id = ?", (return_id,))
-        _audit(cur, "GOODS_RETURN_DELETE", "return", str(return_id),
-               f"Deleted Goods Return #{return_id}; stock and credit note reversed")
+        _audit(
+            cur,
+            "GOODS_RETURN_DELETE",
+            "return",
+            str(return_id),
+            f"Deleted Goods Return #{return_id}; stock and credit note reversed",
+        )
         conn.commit()
         balance = _get_balance(cur, party)
-        return {"detail": f"Goods Return #{return_id} deleted; stock and ledger reversed.",
-                "party_code": party, "balance": balance}
+        return {
+            "detail": f"Goods Return #{return_id} deleted; stock and ledger reversed.",
+            "party_code": party,
+            "balance": balance,
+        }
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception as e:
-        conn.rollback(); raise HTTPException(status_code=500, detail=f"Failed to delete return: {e}")
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to delete return: {e}")
     finally:
         conn.close()
 
@@ -1968,20 +2043,12 @@ def get_return(return_id: int):
 
 
 # ===========================================================================
-# DESKTOP CONTAINER  (Layer 1 -- pywebview)
-# ---------------------------------------------------------------------------
-# Run the uvicorn server silently in a daemon thread and present it inside a
-# NATIVE, chrome-less desktop window. pywebview renders the app in the OS-native
-# webview (Edge WebView2 on Windows 10), so there is NO address bar, NO tab
-# strip and NO browser navigation -- the app opens as a clean standalone canvas.
+# DESKTOP CONTAINER  (pywebview)
 # ===========================================================================
-
-# One-shot guard so the shutdown sequence runs exactly once, however it's fired.
 _shutdown_once = threading.Event()
 
 
 def _build_server() -> uvicorn.Server:
-    """A uvicorn server bound to loopback, logging quietly (silent boot)."""
     config = uvicorn.Config(
         app,
         host=HOST,
@@ -1993,7 +2060,6 @@ def _build_server() -> uvicorn.Server:
 
 
 def _wait_until_ready(server: uvicorn.Server, timeout: float = 20.0) -> bool:
-    """Block until the server has finished startup (or the timeout elapses)."""
     deadline = time.time() + timeout
     while not server.started:
         if time.time() > deadline:
@@ -2003,60 +2069,45 @@ def _wait_until_ready(server: uvicorn.Server, timeout: float = 20.0) -> bool:
 
 
 def _shutdown(server: uvicorn.Server, server_thread: threading.Thread) -> None:
-    """
-    Graceful lifecycle exit -- runs exactly once:
-      1. Ask uvicorn to stop serving (clean ASGI shutdown of the background thread).
-      2. Wait for that thread to unwind; force it as a fallback if it lingers.
-      3. Checkpoint + close SQLite so the .db file can never be left corrupted.
-    """
     if _shutdown_once.is_set():
         return
     _shutdown_once.set()
 
-    server.should_exit = True                 # request a graceful stop
+    server.should_exit = True
     server_thread.join(timeout=8)
-    if server_thread.is_alive():              # fallback: force the event loop down
+    if server_thread.is_alive():
         server.force_exit = True
         server_thread.join(timeout=3)
 
-    close_database()                          # flush WAL -> corruption-safe database
+    close_database()
 
 
 def launch_desktop() -> None:
-    """Boot the server in the background, then open the native application window."""
     import base64
-    import webview  # lazy import: desktop-only, keeps `app` importable without a GUI
+    import webview
 
     class _SaveApi:
-        """
-        Bridge exposed to the page (via js_api). Export buttons fetch the file
-        bytes from the local server, then call this to pop the NATIVE Save As
-        dialog and write the file wherever dad chooses -- fully offline.
-        """
         def save_file(self, filename, b64data):
             try:
                 win = webview.windows[0]
                 result = win.create_file_dialog(webview.SAVE_DIALOG, save_filename=filename)
                 if not result:
-                    return None  # user cancelled the dialog
+                    return None
                 path = result[0] if isinstance(result, (list, tuple)) else result
                 with open(path, "wb") as fh:
                     fh.write(base64.b64decode(b64data))
                 return path
-            except Exception as exc:  # never crash the UI because a save failed
+            except Exception as exc:
                 return {"error": str(exc)}
 
     server = _build_server()
     server_thread = threading.Thread(target=server.run, name="uvicorn-server", daemon=True)
     server_thread.start()
 
-    # Don't show a blank window before the server can answer.
     if not _wait_until_ready(server):
         _shutdown(server, server_thread)
         raise RuntimeError(f"Local server failed to start on http://{HOST}:{PORT}")
 
-    # A single native window. pywebview shows only the OS window frame
-    # (title bar + minimise/maximise/close) -- no browser chrome whatsoever.
     window = webview.create_window(
         title="Biosis Laboratories",
         url=f"http://{HOST}:{PORT}",
@@ -2067,27 +2118,14 @@ def launch_desktop() -> None:
         js_api=_SaveApi(),
     )
 
-    # Catch the native 'X': the moment the window closes, tear everything down.
     window.events.closed += lambda: _shutdown(server, server_thread)
 
     try:
-        # Blocks on the MAIN thread (required by pywebview) until the window closes.
         webview.start()
     finally:
-        # Safety net; idempotent, so it's harmless alongside the 'closed' handler.
         _shutdown(server, server_thread)
 
 
-# ===========================================================================
-# Entry point
-# ---------------------------------------------------------------------------
-#   Default  ->  launch the native desktop application (pywebview).
-#   Headless ->  `python app.py --server`  (or set ERP_HEADLESS=1) runs the API
-#                only -- handy for development and the Swagger docs at /docs.
-#
-# PyInstaller note: we pass the `app` object (never the "app:app" import string)
-# and never enable reload, so the frozen .exe does not try to re-import itself.
-# ===========================================================================
 if __name__ == "__main__":
     if "--server" in sys.argv or os.environ.get("ERP_HEADLESS"):
         init_db()
