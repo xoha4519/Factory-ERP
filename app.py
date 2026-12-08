@@ -8,12 +8,13 @@ from typing import List, Optional, Literal
 import os
 import re
 import sys
-import glob
-import shutil
+import socket
 import time
 import threading
 from datetime import datetime
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Response
@@ -23,27 +24,52 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import exports
-from database import get_connection, init_db, resource_path, close_database, create_daily_backup
+import database
+from database import (get_connection, init_db, resource_path,
+                      close_database, create_daily_backup)
+from startup import logger
 
 HOST = "127.0.0.1"
 PORT = 8000
 
 
-def _auto_backup_db(db_path: str) -> None:
-    """Compatibility wrapper; backup now uses SQLite online snapshots."""
-    create_daily_backup()
+@dataclass
+class _StartupStatus:
+    error: Optional[BaseException] = None
+    stopped: threading.Event = field(default_factory=threading.Event)
+
+
+_startup_status: ContextVar[Optional[_StartupStatus]] = ContextVar("startup_status", default=None)
+
+
+def _auto_backup_db() -> None:
+    """Log backup problems without preventing an otherwise usable DB from opening."""
+    try:
+        backup = create_daily_backup()
+        if backup is not None:
+            logger.info("Daily backup: %s", backup)
+    except Exception:
+        logger.warning("Daily backup was not completed; continuing startup", exc_info=True)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Ensure the database + schema exist before serving any request."""
-    # Back up existing data before migrations; a fresh install is backed up after init.
-    backup = create_daily_backup()
-    path = init_db()
-    if backup is None:
-        backup = create_daily_backup()
-    print(f"[startup] Daily backup: {backup}")
-    print(f"[startup] Database ready at: {path}")
+    """Keep backup best-effort, but refuse to serve an uninitialized schema."""
+    try:
+        # Back up existing data before migrations; first backup of a fresh DB is after init.
+        existing = os.path.isfile(database.get_db_path())
+        if existing:
+            _auto_backup_db()
+        path = init_db()
+        if not existing:
+            _auto_backup_db()
+        logger.info("Database ready at: %s", path)
+    except Exception as exc:
+        status = _startup_status.get()
+        if status is not None:
+            status.error = exc
+        logger.exception("Database initialization failed")
+        raise  # Uvicorn handles lifespan exceptions internally; keep the original above.
     yield
 
 
@@ -1984,41 +2010,76 @@ def get_return(return_id: int):
 # ===========================================================================
 # DESKTOP CONTAINER  (pywebview)
 # ===========================================================================
-_shutdown_once = threading.Event()
-
-
 def _build_server() -> uvicorn.Server:
-    config = uvicorn.Config(
-        app,
-        host=HOST,
-        port=PORT,
-        log_level="warning",
-        access_log=False,
-    )
-    return uvicorn.Server(config)
+    return uvicorn.Server(uvicorn.Config(
+        app, host=HOST, port=PORT, loop="asyncio", http="h11", ws="none",
+        lifespan="on", log_config=None, access_log=False,
+    ))
 
 
-def _wait_until_ready(server: uvicorn.Server, timeout: float = 20.0) -> bool:
-    deadline = time.time() + timeout
-    while not server.started:
-        if time.time() > deadline:
-            return False
-        time.sleep(0.05)
-    return True
+def _bind_local_socket() -> socket.socket:
+    """Reserve the actual socket before database work, avoiding a probe/bind race."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform == "win32":
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind((HOST, PORT))
+        # Calling listen before passing the socket also prevents another local
+        # process using SO_REUSEADDR from binding the same port on POSIX.
+        listener.listen()
+    except OSError as exc:
+        listener.close()
+        raise RuntimeError(
+            f"Cannot bind http://{HOST}:{PORT}: {exc}. "
+            "Close any other Biosis ERP instance or service using that port and retry."
+        ) from exc
+    return listener
+
+
+def _run_server(server: uvicorn.Server, listener: socket.socket, status: _StartupStatus) -> None:
+    token = _startup_status.set(status)
+    try:
+        server.run(sockets=[listener])
+    except (Exception, SystemExit) as exc:
+        status.error = exc
+        logger.exception("Uvicorn stopped with an error")
+    finally:
+        _startup_status.reset(token)
+        status.stopped.set()
+
+
+def _startup_failure(status: _StartupStatus, detail: str) -> None:
+    message = f"Local server failed to start on http://{HOST}:{PORT}"
+    if status.error is not None:
+        error = status.error
+        raise RuntimeError(f"{message}: {type(error).__name__}: {error}") from error
+    raise RuntimeError(f"{message}: {detail}")
+
+
+def _wait_until_ready(server: uvicorn.Server, status: _StartupStatus, timeout: float = 20.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not status.stopped.is_set():
+        if server.started:
+            logger.info("Listening at http://%s:%s", HOST, PORT)
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _startup_failure(status, f"startup did not finish within {timeout:g} seconds; check the startup log")
+        status.stopped.wait(min(remaining, 0.05))
+    _startup_failure(status, "Uvicorn exited before listening; check the startup log")
 
 
 def _shutdown(server: uvicorn.Server, server_thread: threading.Thread) -> None:
-    if _shutdown_once.is_set():
-        return
-    _shutdown_once.set()
-
     server.should_exit = True
     server_thread.join(timeout=8)
     if server_thread.is_alive():
         server.force_exit = True
         server_thread.join(timeout=3)
-
-    close_database()
+    # No checkpoint (which can open/create a DB) on a failed startup.
+    if server.started and not server_thread.is_alive():
+        close_database()
 
 
 def launch_desktop() -> None:
@@ -2039,34 +2100,41 @@ def launch_desktop() -> None:
             except Exception as exc:
                 return {"error": str(exc)}
 
-    server = _build_server()
-    server_thread = threading.Thread(target=server.run, name="uvicorn-server", daemon=True)
-    server_thread.start()
+    with _bind_local_socket() as listener:
+        server = _build_server()
+        status = _StartupStatus()
+        server_thread = threading.Thread(
+            target=_run_server, args=(server, listener, status), name="uvicorn-server", daemon=True,
+        )
+        server_thread.start()
+        try:
+            _wait_until_ready(server, status)
+            webview.create_window(
+                title="Biosis Laboratories",
+                url=f"http://{HOST}:{PORT}",
+                width=1280,
+                height=800,
+                min_size=(1024, 700),
+                resizable=True,
+                js_api=_SaveApi(),
+            )
+            webview.start()
+        finally:
+            _shutdown(server, server_thread)
 
-    if not _wait_until_ready(server):
-        _shutdown(server, server_thread)
-        raise RuntimeError(f"Local server failed to start on http://{HOST}:{PORT}")
 
-    window = webview.create_window(
-        title="Biosis Laboratories",
-        url=f"http://{HOST}:{PORT}",
-        width=1280,
-        height=800,
-        min_size=(1024, 700),
-        resizable=True,
-        js_api=_SaveApi(),
-    )
-
-    window.events.closed += lambda: _shutdown(server, server_thread)
-
-    try:
-        webview.start()
-    finally:
-        _shutdown(server, server_thread)
+def main() -> None:
+    if "--server" in sys.argv or os.environ.get("ERP_HEADLESS"):
+        with _bind_local_socket() as listener:
+            server = _build_server()
+            status = _StartupStatus()
+            _run_server(server, listener, status)
+            if not server.started or status.error is not None:
+                _startup_failure(status, "Uvicorn exited before listening; check the startup log")
+    else:
+        launch_desktop()
 
 
 if __name__ == "__main__":
-    if "--server" in sys.argv or os.environ.get("ERP_HEADLESS"):
-        uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
-    else:
-        launch_desktop()
+    from startup import _run
+    _run(main)

@@ -30,8 +30,9 @@ import os
 import sys
 import sqlite3
 import tempfile
+import time
 from datetime import datetime
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 
 # Database file name. Kept relative so the file stays inside the application
 # folder wherever that folder is moved.
@@ -83,9 +84,19 @@ def create_daily_backup(today=None, keep=15):
         try:
             # mode=ro avoids creating an empty database if source disappears.
             from pathlib import Path
-            with sqlite3.connect(Path(source_path).resolve().as_uri() + "?mode=ro", uri=True) as source:
-                with sqlite3.connect(staging) as destination:
-                    source.backup(destination)
+            # SQLite's backup() retries BUSY even after its connection timeout.
+            # Bound that wait so a locked DB cannot hang the desktop launcher.
+            deadline = time.monotonic() + 3.0
+
+            def stop_on_lock(status, remaining, total):
+                if status in (5, 6) and time.monotonic() >= deadline:  # SQLITE_BUSY / SQLITE_LOCKED
+                    raise sqlite3.OperationalError("database is locked; daily backup timed out")
+
+            # A connection context manager commits/rolls back but does NOT close.
+            # Release both handles before rename or cleanup (required on Windows).
+            with closing(sqlite3.connect(Path(source_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)) as source:
+                with closing(sqlite3.connect(staging, timeout=0.25)) as destination:
+                    source.backup(destination, pages=128, progress=stop_on_lock, sleep=0.05)
                     if destination.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                         raise sqlite3.DatabaseError("Daily backup failed integrity verification")
             os.replace(staging, target)

@@ -27,7 +27,8 @@ What this enforces
 """
 
 import os
-from PyInstaller.utils.hooks import collect_submodules, collect_all
+import sys
+from PyInstaller.utils.hooks import collect_all
 
 # --- 1) DATA BUNDLING: offline UI assets -----------------------------------
 _bundle_root = os.path.abspath(globals().get("SPECPATH", os.getcwd()))
@@ -38,41 +39,30 @@ datas = [
 ]
 
 # --- 2) HIDDEN IMPORTS -----------------------------------------------------
-# uvicorn selects these at runtime via importlib, so PyInstaller can't see them
-# statically. Pin the explicit ones AND sweep the whole package for safety.
+# Match the explicit string-selected components in app._build_server.
+# The app serves HTTP only; no websocket/uvloop backend is needed.
 hiddenimports = [
-    "uvicorn.loops.auto",
-    "uvicorn.loops.asyncio",
-    "uvicorn.protocols.http.auto",
-    "uvicorn.protocols.http.h11_impl",
-    "uvicorn.protocols.http.httptools_impl",
-    "uvicorn.protocols.websockets.auto",
-    "uvicorn.protocols.websockets.websockets_impl",
-    "uvicorn.lifespan.on",
-    "uvicorn.lifespan.off",
+    "uvicorn.loops.asyncio", "uvicorn.protocols.http.h11_impl",
+    "uvicorn.lifespan.on", "h11", "anyio",
+    "sqlite3", "_sqlite3", "fpdf", "openpyxl",
 ]
-hiddenimports += collect_submodules("uvicorn")
 
-# Transitive HTTP/WS backends uvicorn imports dynamically.
-hiddenimports += ["h11", "httptools", "websockets", "wsproto", "anyio"]
-
-# pywebview: collect ALL platform backends + package data. On Windows the
-# default backend is EdgeChromium hosted in a WinForms window (pythonnet / clr).
+# webview needs packaged JS, and Windows needs its .NET/WebView2 bridge.
 webview_datas, webview_binaries, webview_hidden = collect_all("webview")
 datas += webview_datas
 hiddenimports += webview_hidden
-hiddenimports += [
-    "webview.platforms.winforms",
-    "webview.platforms.edgechromium",
-    "webview.platforms.mshtml",   # legacy fallback backend
-    "clr",                         # pythonnet
-    "clr_loader",
-]
-
-# Export libraries (pure-Python, usually auto-detected; pinned to be safe).
-hiddenimports += ["fpdf", "openpyxl"]
-
 binaries = list(webview_binaries)
+if sys.platform == "win32":
+    hiddenimports += [
+        "webview.platforms.winforms", "webview.platforms.edgechromium",
+        "webview.platforms.mshtml", "clr", "pythonnet", "clr_loader",
+    ]
+    pythonnet_datas, pythonnet_binaries, pythonnet_hidden = collect_all("pythonnet")
+    datas += pythonnet_datas
+    binaries += pythonnet_binaries
+    hiddenimports += pythonnet_hidden
+
+# Exports use fpdf2 (import name fpdf) and openpyxl, not reportlab.
 
 # --- 5) CUSTOM ICON (absolute path, guarded) -------------------------------
 # Point PyInstaller at the icon by ABSOLUTE path so the current working
@@ -94,7 +84,7 @@ print("[Biosis_ERP.spec] app icon -> "
 
 
 a = Analysis(
-    [os.path.join(_bundle_root, "app.py")],
+    [os.path.join(_bundle_root, "startup.py")],
     pathex=[_bundle_root],
     binaries=binaries,
     datas=datas,
